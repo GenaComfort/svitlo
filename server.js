@@ -7,7 +7,8 @@ const PORT = +E.PORT || 3000, DATA = E.DATA_DIR || path.join(__dirname, 'data'),
 const SECRET = E.SECRET || crypto.randomBytes(32).toString('hex');
 const ADMIN_PW = E.ADMIN_PASSWORD || '', INGEST_KEY = E.INGEST_KEY || '';
 const GEN_KW = +E.GEN_KW || 260, MIN_V = +E.CITY_MIN_V || 150, STALE = (+E.STALE_MIN || 3) * 60000, DEMO = E.DEMO === '1';
-const PUB = path.join(__dirname, 'public');
+const PUB = fs.existsSync(path.join(__dirname, 'public', 'index.html')) ? path.join(__dirname, 'public') : __dirname; // запасной вариант: файлы лежат в корне
+const PUB_OK = new Set(['index.html','admin.html','app.js','admin.js','style.css']);
 const RU = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const UKN = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
 const UKG = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня'];
@@ -171,6 +172,7 @@ function cookie(res, req, name, val, age) {
 function serve(res, p) {
   const f = p === '/' ? '/index.html' : p === '/admin' ? '/admin.html' : p, fp = path.normalize(path.join(PUB, f));
   if (!fp.startsWith(PUB)) return send(res, 403, { error: 'forbidden' });
+  if (PUB === __dirname && !PUB_OK.has(path.basename(fp))) { res.writeHead(404); return res.end('Not found'); }
   fs.readFile(fp, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'content-type': TYPES[path.extname(fp)] || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); res.end(d); });
 }
 async function handle(req, res) {
