@@ -1,7 +1,7 @@
 'use strict';
 // Світло: клієнт. Дані беремо з /api/state (кожні 15 с) та /api/finance (за PIN-кодом квартири).
 const $ = id => document.getElementById(id), dlg = $('dlg');
-const S = { view: 'home', per: 'month', apt: null, st: null, at: 0, fin: null, finS: 'idle', err: 0, pinErr: 0 };
+const S = { view: 'home', per: 'month', apt: null, st: null, at: 0, fin: null, finS: 'idle', err: 0, pinErr: 0, auth: true, list: [], lpin: '' };
 try { S.apt = localStorage.getItem('apt') || null; } catch (_) {}
 
 const P = { bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01"/>', cc: '<rect x="3" y="5" width="15" height="15" rx="3"/><path d="M8 3v4M13 3v4M3 10h15"/><circle cx="17" cy="17" r="4.5"/><path d="M17 15v2l1.2 1"/>', meter: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h4"/>', pylon: '<path d="M12 3l-5 18M12 3l5 18M8.5 9h7M7.5 14h9M9 9l6 5M15 9l-6 5M9 3h6"/>', gen: '<rect x="3" y="7" width="18" height="11" rx="2.5"/><path d="M12 9.5l-2.5 3.5h4L11 16.5M6 18v2M18 18v2"/>', chart: '<path d="M5 20V11M12 20V5M19 20v-7"/>', stats: '<path d="M5 20V11M12 20V5M19 20v-7"/>', home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>', all: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-5h4v5"/>', fin: '<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', drop: '<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/>', chev: '<path d="M9 6l6 6-6 6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', users: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 3-6 6-6s6 2.5 6 6M16 11a3 3 0 0 0 0-6M17 14c2.5.5 4 2.5 4 6"/>' };
@@ -34,7 +34,7 @@ setInterval(tick, 15000);
 const head = (t, s) => `<header class="hd"><div><h1>${t}</h1><p>${s}</p></div><span class="upd">${I('clock', 13)}<span class="ago"></span></span></header>`;
 const chev = `<span class="chev">${I('chev', 18)}</span>`;
 const aptRow = () => (S.st && S.apt ? S.st.apts.find(x => x.a === S.apt) : null);
-const sub = () => `Квартира ${esc(S.apt)} · <a class="lnk" href="#" data-a="chg">змінити</a>`;
+const sub = () => `Квартира ${esc(S.apt)} · ` + (S.st && S.st.me ? '<a class="lnk" href="#" data-a="out">вийти</a>' : '<a class="lnk" href="#" data-a="chg">змінити</a>');
 function nxt() {
   const s = S.st, n = nowH(), td = s.sched.today, tm = s.sched.tomorrow;
   if (s.mode === 'city') {
@@ -52,6 +52,11 @@ function statusCard() {
   const s = S.st, m = s.mode, nx = nxt();
   const since = m === 'unknown' ? 'датчики не передають дані' : `з ${hm(s.since)} · вже ${dur((nowTs() - s.since) / 6e4)}`;
   return `<div class="st"><span class="si">${I(m === 'gen' ? 'gen' : 'pylon', 24)}</span><div class="sx"><b>${NM[m]}</b><span>${since}</span></div><button class="gb" data-a="dlg" aria-label="Графік відключень">${I('cc', 22)}<span>графік</span></button>${nx ? `<span class="nx">${I('clock', 12)}<span>${nx}</span></span>` : ''}</div>`;
+}
+function loginScr() {
+  return head('Світло', 'Вхід до вашої квартири') + (S.list.length
+    ? `<section class="c"><label class="sel"><span class="cap" style="font-size:12.5px">Квартира</span><select id="lapt" aria-label="Квартира"><option value="">— оберіть —</option>${S.list.map(x => `<option value="${esc(x)}"${x === S.lsel ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label><p class="cap" style="margin:10px 0">Введіть PIN-код вашої квартири. Його видає адміністратор.</p><input id="lpin" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="PIN-код" aria-label="PIN-код">${S.pinErr ? '<p class="err">Невірна квартира або PIN-код</p>' : ''}<div style="margin-top:10px"><button class="btn" data-a="lgo">Увійти</button></div></section>`
+    : '<div class="note">Квартири ще не додані. Зверніться до адміністратора.</div>');
 }
 const loading = () => head('Світло', S.err ? 'Не вдалося завантажити дані' : 'Завантаження…');
 function pick() {
@@ -143,14 +148,33 @@ function openDlg() {
 // ---------- рендер та події ----------
 function render() {
   document.body.dataset.mode = S.st && S.st.mode === 'gen' ? 'gen' : 'city';
+  if (!S.auth) { $('app').innerHTML = loginScr(); $('nav').innerHTML = ''; return; }
   $('app').innerHTML = ({ home, all, stats, fin })[S.view]();
   $('nav').innerHTML = '<div>' + Object.keys(TN).map(k => `<button class="tab${k === S.view ? ' on' : ''}" data-a="tab" data-v="${k}"${k === S.view ? ' aria-current="page"' : ''}>${I(k, 22)}${TN[k]}</button>`).join('') + '</div>';
   tick(); if (dlg.open) openDlg();
 }
 function softRender() { const t = document.activeElement && document.activeElement.tagName; if (t === 'INPUT' || t === 'SELECT') return; render(); }
 async function load() {
-  try { const r = await fetch('/api/state' + (S.apt ? '?apt=' + encodeURIComponent(S.apt) : ''), { cache: 'no-store' }); if (!r.ok) throw 0; S.st = await r.json(); S.at = Date.now(); S.err = 0; } catch (e) { S.err = 1; }
+  try {
+    const r = await fetch('/api/state' + (S.apt ? '?apt=' + encodeURIComponent(S.apt) : ''), { cache: 'no-store' });
+    if (r.status === 401) {
+      if (!S.auth && S.list.length) return;
+      S.auth = false; S.st = null; S.err = 0;
+      try { S.list = (await (await fetch('/api/apts', { cache: 'no-store' })).json()).apts || []; } catch (_) {}
+    } else {
+      if (!r.ok) throw 0;
+      S.st = await r.json(); S.at = Date.now(); S.err = 0; S.auth = true;
+      if (S.st.me) { S.apt = S.st.me; try { localStorage.setItem('apt', S.apt); } catch (_) {} }
+    }
+  } catch (e) { S.err = 1; }
   softRender();
+}
+async function loginGo() {
+  const sel = $('lapt'), p = $('lpin'); if (!sel || !p || !sel.value || !p.value) return;
+  S.lsel = sel.value;
+  try { const r = await fetch('/api/apt-login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ apt: sel.value, pin: p.value }) }); S.pinErr = r.ok ? 0 : 1; } catch (e) { S.pinErr = 1; }
+  if (S.pinErr) { render(); return; }
+  S.apt = sel.value; S.finS = 'idle'; S.pinErr = 0; load();
 }
 async function loadFin() {
   S.finS = 'loading';
@@ -169,11 +193,13 @@ document.addEventListener('click', e => {
   else if (a === 'x') dlg.close();
   else if (a === 'tab') location.hash = v;
   else if (a === 'pin') pinGo();
+  else if (a === 'lgo') loginGo();
   else if (a === 'chg') { e.preventDefault(); S.apt = null; S.finS = 'idle'; try { localStorage.removeItem('apt'); } catch (_) {} render(); }
-  else if (a === 'out') { e.preventDefault(); fetch('/api/logout', { method: 'POST' }).then(() => { S.finS = 'idle'; render(); }); }
+  else if (a === 'out') { e.preventDefault(); fetch('/api/logout', { method: 'POST' }).then(() => { S.finS = 'idle'; S.apt = null; S.fin = null; try { localStorage.removeItem('apt'); } catch (_) {} load(); }); }
 });
 document.addEventListener('change', e => { if (e.target.id === 'apt' && e.target.value) { S.apt = e.target.value; S.finS = 'idle'; try { localStorage.setItem('apt', S.apt); } catch (_) {} load(); } });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pin') pinGo(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pin') pinGo();
+  if (e.key === 'Enter' && e.target.id === 'lpin') loginGo(); });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 function route() { const h = location.hash.slice(1); S.view = TN[h] ? h : 'home'; if (S.view === 'fin') S.finS = 'idle'; render(); window.scrollTo(0, 0); }
 window.addEventListener('hashchange', route);

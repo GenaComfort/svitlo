@@ -180,7 +180,12 @@ async function handle(req, res) {
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
   const isAdm = () => chkTok(ck.adm, 'adm') === '1';
   if (p === '/health') return send(res, 200, { ok: true, mode: db.mode });
-  if (p === '/api/state' && M === 'GET') return send(res, 200, state(u.searchParams.get('apt')));
+  if (p === '/api/apts' && M === 'GET') return send(res, 200, { apts: Object.keys(db.apts).sort(cmpA) });
+  if (p === '/api/state' && M === 'GET') {
+    const me = chkTok(ck.apt, 'apt'), adm = isAdm();
+    if (!me && !adm) return send(res, 401, { error: 'login' });
+    const st = state(me || u.searchParams.get('apt')); st.me = me || null; st.admin = adm; return send(res, 200, st);
+  }
   if (p === '/api/ingest' && M === 'POST') {
     if (!INGEST_KEY || !eq(req.headers['x-api-key'] || '', INGEST_KEY)) return send(res, 401, { error: 'bad key' });
     const b = await json(req, 1e6), now = Date.now(); (Array.isArray(b) ? b : [b]).forEach(i => ingest(i, now)); return send(res, 200, { ok: true, mode: db.mode });
