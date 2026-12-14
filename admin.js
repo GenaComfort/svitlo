@@ -1,0 +1,82 @@
+'use strict';
+// Адмін-панель: завантаження PDF-розрахунку, графік відключень, PIN-коди квартир, стан системи.
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = n => { n = Math.round(+n) || 0; return (n < 0 ? '−' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); };
+const app = $('app');
+let info = null, pending = null, msg = {};
+
+async function api(url, opt) {
+  const r = await fetch(url, Object.assign({ cache: 'no-store' }, opt));
+  let d = {}; try { d = await r.json(); } catch (_) {}
+  if (r.status === 401 && url !== '/api/login') { info = null; render(); throw new Error('Потрібен вхід'); }
+  if (!r.ok) throw new Error(d.error || ('Помилка ' + r.status));
+  return d;
+}
+const post = (url, obj) => api(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(obj || {}) });
+const say = (k, t, bad) => { msg[k] = t ? { t, bad } : null; const el = $('m-' + k); if (el) { el.className = bad ? 'err' : 'okt'; el.textContent = t || ''; } };
+
+async function refresh() { try { info = await api('/api/admin/info'); } catch (_) { info = null; } render(); }
+
+function login() {
+  app.innerHTML = `<header class="hd"><div><h1>Адмін</h1><p>Світло · керування даними</p></div></header>
+<section class="c"><p class="cap" style="margin:0 0 8px">Пароль адміністратора</p><input id="pw" type="password" autocomplete="current-password" aria-label="Пароль"><p id="m-login" class="err"></p><div style="margin-top:10px"><button class="btn" id="go">Увійти</button></div></section>`;
+  const go = async () => { try { await post('/api/login', { password: $('pw').value }); await refresh(); } catch (e) { say('login', e.message === 'bad password' ? 'Невірний пароль' : e.message, 1); } };
+  $('go').onclick = go; $('pw').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+
+function render() {
+  if (!info) return login();
+  const ago = s => s == null ? 'немає' : s < 90 ? s + ' с тому' : Math.round(s / 60) + ' хв тому';
+  const modeT = { city: 'місто', gen: 'генератор', off: 'світла немає', unknown: 'немає даних' }[info.mode];
+  app.innerHTML = `<header class="hd"><div><h1>Адмін</h1><p><a class="lnk" href="/">← на сайт</a> · <a class="lnk" href="#" id="out">вийти</a></p></div></header>
+<section class="c"><div class="ch">Стан системи</div>
+<div class="row"><span>Живлення зараз</span><b>${modeT}</b></div>
+<div class="row"><span>Датчик «місто»</span><b>${ago(info.dev.city)}</b></div>
+<div class="row"><span>Датчик «генератор»</span><b>${ago(info.dev.generator)}</b></div>
+<div class="row"><span>Квартир у базі</span><b>${info.apts}</b></div>
+<div class="row"><span>Місяці розрахунку</span><b>${info.months.length ? info.months.join(', ') : 'немає'}</b></div>
+<div class="row"><span>PIN-кодів видано</span><b>${info.pins}</b></div>
+${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчики не зможуть передавати дані.</p>'}${info.demo ? '<p class="cap">Увімкнено DEMO: дані імітуються.</p>' : ''}</section>
+
+<section class="c"><div class="ch">1. Розрахунок за місяць (PDF)</div>
+<p class="cap" style="margin:6px 0 10px">Завантажте PDF у тому ж форматі, що й «Расчёт за ноябрь 2026». Спочатку ви побачите, що розпізнано, і підтвердите запис.</p>
+<input id="pdf" type="file" accept="application/pdf" aria-label="PDF розрахунку"><p id="m-pdf" class="err"></p><div id="prev"></div></section>
+
+<section class="c"><div class="ch">2. Графік відключень</div>
+<p class="cap" style="margin:6px 0 10px">Вставте текст графіка з бота (блоки «Сьогодні, дд.мм» і «Завтра, дд.мм»). Поточна група: ${esc(info.group)}. Є дні: ${info.sched.length ? info.sched.join(', ') : 'немає'}.</p>
+<textarea id="sch" placeholder="Сьогодні, 15.12&#10;🔴 00:00–01:30 · 1 год 30 хв&#10;..." aria-label="Текст графіка"></textarea><p id="m-sch" class="err"></p><div style="margin-top:10px"><button class="btn" id="schgo">Зберегти графік</button></div></section>
+
+<section class="c"><div class="ch">3. PIN-коди квартир</div>
+<p class="cap" style="margin:6px 0 10px">PIN потрібен жильцю, щоб бачити фінанси своєї квартири. Коди показуються тільки один раз: збережіть або роздрукуйте.</p>
+<div class="stack"><button class="btn" id="pinnew">Видати коди тим, у кого їх ще немає</button><button class="btn alt" id="pinall">Перегенерувати всі коди</button></div><p id="m-pin" class="err"></p><div id="pins"></div></section>`;
+  $('out').onclick = async e => { e.preventDefault(); await post('/api/logout'); info = null; render(); };
+  $('pdf').onchange = onPdf;
+  $('schgo').onclick = async () => { try { const r = await post('/api/admin/schedule', { text: $('sch').value }); say('sch', 'Збережено днів: ' + Object.keys(r.days).length + ', група ' + r.group); await refresh(); } catch (e) { say('sch', e.message, 1); } };
+  const pins = reset => async () => {
+    if (reset && !confirm('Старі PIN-коди перестануть працювати. Продовжити?')) return;
+    try {
+      const r = await post('/api/admin/pins', { reset }), ks = Object.keys(r.pins);
+      $('pins').innerHTML = ks.length ? `<table class="t"><tr><th>Квартира</th><th>PIN</th></tr>${ks.map(k => `<tr><td>${esc(k)}</td><td><b>${esc(r.pins[k])}</b></td></tr>`).join('')}</table><p class="cap">Збережіть цей список зараз: повторно коди не показуються.</p><button class="btn alt" onclick="window.print()">Друк</button>` : '';
+      say('pin', ks.length ? 'Видано кодів: ' + ks.length : 'Нових кодів немає: усі квартири вже мають PIN');
+    } catch (e) { say('pin', e.message, 1); }
+  };
+  $('pinnew').onclick = pins(false); $('pinall').onclick = pins(true);
+  if (pending) showPrev();
+}
+
+async function onPdf(e) {
+  const f = e.target.files[0]; if (!f) return; say('pdf', 'Читаю…'); $('m-pdf').className = 'okt';
+  try { pending = await api('/api/admin/pdf', { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: f }); say('pdf', ''); showPrev(); }
+  catch (er) { pending = null; $('prev').innerHTML = ''; say('pdf', er.message, 1); }
+}
+function showPrev() {
+  const { doc, problems } = pending, t = doc.tot;
+  $('prev').innerHTML = `<div class="stack"><div class="row" style="border:0"><b>${esc(doc.title)}</b><span class="cap">${doc.apts.length} рядків</span></div>
+<div class="row"><span>Моточаси</span><b>${nf(doc.moto)} год</b></div><div class="row"><span>Паливо</span><b>${nf(doc.fuelL)} л · ${doc.price} грн/л</b></div><div class="row"><span>Вартість палива</span><b>${nf(doc.fuelCost)} грн</b></div>
+<div class="row"><span>Початкова → кінцева, грн/кВт</span><b>${doc.start} → ${doc.final}</b></div><div class="row"><span>Разом спожито</span><b>${nf(t.c)} кВт</b></div><div class="row"><span>Разом до сплати</span><b>${nf(t.t)} грн</b></div><div class="row"><span>Залишок усього</span><b>${nf(t.r)} грн</b></div>
+${problems.length ? `<p class="err">Знайдено розбіжності (${problems.length}). Перевірте PDF:</p><ul class="pb">${problems.slice(0, 8).map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : '<p class="okt">Перевірка пройдена: суми по рядках збігаються з підсумками.</p>'}
+<button class="btn" id="save">${problems.length ? 'Все одно записати' : 'Підтвердити й записати'}</button></div>`;
+  $('save').onclick = async () => { try { const r = await post('/api/admin/month', doc); pending = null; $('prev').innerHTML = ''; say('pdf', `Записано: ${doc.title}, квартир: ${r.apts}`); await refresh(); say('pdf', `Записано: ${doc.title}, квартир: ${r.apts}`); } catch (er) { say('pdf', er.message, 1); } };
+}
+refresh();

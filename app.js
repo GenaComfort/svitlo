@@ -1,0 +1,180 @@
+'use strict';
+// Світло: клієнт. Дані беремо з /api/state (кожні 15 с) та /api/finance (за PIN-кодом квартири).
+const $ = id => document.getElementById(id), dlg = $('dlg');
+const S = { view: 'home', per: 'month', apt: null, st: null, at: 0, fin: null, finS: 'idle', err: 0, pinErr: 0 };
+try { S.apt = localStorage.getItem('apt') || null; } catch (_) {}
+
+const P = { bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01"/>', cc: '<rect x="3" y="5" width="15" height="15" rx="3"/><path d="M8 3v4M13 3v4M3 10h15"/><circle cx="17" cy="17" r="4.5"/><path d="M17 15v2l1.2 1"/>', meter: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h4"/>', pylon: '<path d="M12 3l-5 18M12 3l5 18M8.5 9h7M7.5 14h9M9 9l6 5M15 9l-6 5M9 3h6"/>', gen: '<rect x="3" y="7" width="18" height="11" rx="2.5"/><path d="M12 9.5l-2.5 3.5h4L11 16.5M6 18v2M18 18v2"/>', chart: '<path d="M5 20V11M12 20V5M19 20v-7"/>', stats: '<path d="M5 20V11M12 20V5M19 20v-7"/>', home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>', all: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-5h4v5"/>', fin: '<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', drop: '<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/>', chev: '<path d="M9 6l6 6-6 6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', users: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 3-6 6-6s6 2.5 6 6M16 11a3 3 0 0 0 0-6M17 14c2.5.5 4 2.5 4 6"/>' };
+const I = (n, s = 18) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+const TN = { home: 'Моя квартира', all: 'Усі квартири', stats: 'Статистика', fin: 'Фінанси' };
+const NM = { city: 'Міська мережа', gen: 'Генератор', off: 'Світла немає', unknown: 'Немає даних' };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = n => { n = Math.round(+n) || 0; return (n < 0 ? '−' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); };
+const f1 = n => (+n || 0).toFixed(1).replace('.', ',');
+const f2 = n => (+n || 0).toFixed(2).replace('.', ',');
+const fk = n => (+n >= 100 ? nf(n) : f1(n));
+
+// ---------- час ----------
+const nowTs = () => (S.st ? S.st.now.ts + (Date.now() - S.at) : Date.now());
+const nowH = () => (S.st ? Math.min(23.99, S.st.now.hour + (Date.now() - S.at) / 36e5) : 0);
+const hm = ts => new Intl.DateTimeFormat('uk-UA', { timeZone: S.st ? S.st.now.tz : 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts);
+const t2 = x => { const h = Math.floor(x), i = Math.round((x - h) * 60); return String(h).padStart(2, '0') + ':' + String(i).padStart(2, '0'); };
+const dur = min => { min = Math.max(0, Math.round(min)); const h = Math.floor(min / 60), m = min % 60; return h ? (m ? `${h} год ${m} хв` : `${h} год`) : `${m} хв`; };
+const du = hrs => dur(hrs * 60);
+function agoTxt() {
+  if (!S.st) return S.err ? 'немає зв’язку' : 'завантаження…';
+  if (!S.st.updated) return 'немає даних від датчиків';
+  const m = Math.floor((nowTs() - S.st.updated) / 6e4);
+  return 'оновлено ' + (m < 1 ? 'щойно' : m < 60 ? `${m} хв тому` : `${Math.floor(m / 60)} год тому`);
+}
+const tick = () => document.querySelectorAll('.ago').forEach(e => { e.textContent = agoTxt(); });
+setInterval(tick, 15000);
+
+// ---------- спільні блоки ----------
+const head = (t, s) => `<header class="hd"><div><h1>${t}</h1><p>${s}</p></div><span class="upd">${I('clock', 13)}<span class="ago"></span></span></header>`;
+const chev = `<span class="chev">${I('chev', 18)}</span>`;
+const aptRow = () => (S.st && S.apt ? S.st.apts.find(x => x.a === S.apt) : null);
+const sub = () => `Квартира ${esc(S.apt)} · <a class="lnk" href="#" data-a="chg">змінити</a>`;
+function nxt() {
+  const s = S.st, n = nowH(), td = s.sched.today, tm = s.sched.tomorrow;
+  if (s.mode === 'city') {
+    if (!td && !tm) return 'Графік відключень ще не завантажено';
+    if (td) { const x = td.segs.find(q => q[0] > n); if (x) return `Вимкнення о <b>${t2(x[0])}</b> · через <b>${du(x[0] - n)}</b>`; }
+    if (tm && tm.segs.length) return `Вимкнення о <b>${t2(tm.segs[0][0])}</b> · через <b>${du(24 + tm.segs[0][0] - n)}</b>`;
+    return 'Наступне вимкнення: графік на завтра ще не опубліковано';
+  }
+  if (s.mode === 'gen' || s.mode === 'off') {
+    if (td) { const x = td.segs.find(q => q[0] <= n && n < q[1]); if (x) { let e = x[1]; if (e >= 24 && tm && tm.segs.length && tm.segs[0][0] === 0) e = 24 + tm.segs[0][1]; return `Світло з’явиться о <b>${t2(e % 24)}</b> · через <b>${du(e - n)}</b>`; } }
+  }
+  return '';
+}
+function statusCard() {
+  const s = S.st, m = s.mode, nx = nxt();
+  const since = m === 'unknown' ? 'датчики не передають дані' : `з ${hm(s.since)} · вже ${dur((nowTs() - s.since) / 6e4)}`;
+  return `<div class="st"><span class="si">${I(m === 'gen' ? 'gen' : 'pylon', 24)}</span><div class="sx"><b>${NM[m]}</b><span>${since}</span></div><button class="gb" data-a="dlg" aria-label="Графік відключень">${I('cc', 22)}<span>графік</span></button>${nx ? `<span class="nx">${I('clock', 12)}<span>${nx}</span></span>` : ''}</div>`;
+}
+const loading = () => head('Світло', S.err ? 'Не вдалося завантажити дані' : 'Завантаження…');
+function pick() {
+  const s = S.st, list = s.apts;
+  return head('Моя квартира', 'Оберіть вашу квартиру') + (list.length
+    ? `<section class="c"><label class="sel"><span class="cap" style="font-size:12.5px">Квартира</span><select id="apt" aria-label="Квартира"><option value="">— оберіть —</option>${list.map(x => `<option value="${esc(x.a)}">${esc(x.a)}</option>`).join('')}</select></label></section>`
+    : '<div class="note">Дані ще не надходили. Квартири з’являться після першого завантаження розрахунку в адмін-панелі або першої передачі від лічильників.</div>');
+}
+
+// ---------- вкладки ----------
+function home() {
+  const s = S.st; if (!s) return loading();
+  const a = aptRow(); if (!a) return pick();
+  const m = s.mode, chip = ({ city: 'від міста', gen: 'від генератора' })[m] || 'немає живлення';
+  const avg = s.now.dom ? a.month / s.now.dom : 0;
+  const volt = s.voltage.length ? s.voltage : [null, null, null];
+  const vl = s.voltSrc === 'gen' ? 'генератор' : 'місто';
+  return head('Моя квартира', sub()) + statusCard() +
+    `<a class="c cur" href="#all"><div class="ch">${I('bolt')}<span>Поточне споживання</span></div><div class="big">${f1(a.cur)} <u>кВт</u></div><span class="pill">${chip}</span>${chev}</a>
+<div class="two"><a class="c mini" href="#stats" data-a="per" data-v="day"><div class="ch">${I('cal', 17)}<span class="cap" style="font-size:12.5px">За сьогодні</span></div><div class="n">${fk(a.today)} <u>кВт</u></div><div class="cap">учора ${fk(a.yesterday)}</div>${chev}</a><a class="c mini" href="#stats" data-a="per" data-v="month"><div class="ch">${I('cal', 17)}<span class="cap" style="font-size:12.5px">Цього місяця</span></div><div class="n">${fk(a.month)} <u>кВт</u></div><div class="cap">з 1 ${esc(s.now.monthGen)} · ≈ ${nf(avg)} на день</div>${chev}</a></div>
+<section class="c"><div class="ch">${I('meter')}<span>Покази лічильника</span></div><div class="rd"><i class="dt" style="background:var(--ok-dot)"></i><div><b>Місто</b><div class="cap">за весь час</div></div><strong>${nf(a.city)} <u>кВт</u></strong></div><div class="rd"><i class="dt" style="background:var(--gen-dot)"></i><div><b>Генератор</b><div class="cap">за весь час</div></div><strong>${nf(a.gen)} <u>кВт</u></strong></div></section>
+<section class="c"><div class="ch">${I('bolt')}<span>Напруга · ${vl}</span></div><div class="vt">${volt.map((x, i) => `<div><span class="ph">Фаза ${'ABC'[i]}</span><b>${x == null ? '—' : nf(x) + ' <u>В</u>'}</b></div>`).join('')}</div></section>
+<section class="c"><div class="ch">${I('chart')}<span>Історія по місяцях</span><span class="cap">кВт</span></div>${s.history.length ? s.history.map(r => `<div class="rd"><b>${esc(r.m)}</b><div class="hs"><span><i class="dt" style="background:var(--gen-dot)"></i>генератор <b>${nf(r.gen)}</b></span><span><i class="dt" style="background:var(--ok-dot)"></i>місто <b>${nf(r.city)}</b></span></div></div>`).join('') : '<div class="cap" style="padding:8px 0">Історія з’явиться, коли мине перший повний місяць.</div>'}</section>`;
+}
+function all() {
+  const s = S.st; if (!s) return loading();
+  const h = s.house, rows = s.apts.map(x => { const own = x.a === S.apt;
+    return `<div class="c rw${own ? ' own' : ''}"><div><b>Кв. ${esc(x.a)}${own ? '<em>ви</em>' : ''}</b><div class="cap">сьогодні ${fk(x.today)} · цей місяць ${nf(x.month)}</div></div><div class="r"><div class="cap">поточне</div><b>${f1(x.cur)} кВт</b></div></div>`; }).join('');
+  return head('Усі квартири', `${s.apts.length} квартир · споживання в кВт`) + statusCard() +
+    `<section class="c cur"><div class="ch">${I('users')}<span>Увесь будинок</span></div><div class="tri"><div><div class="cap">Поточне</div><b>${f1(h.cur)} <u>кВт</u></b></div><div><div class="cap">За сьогодні</div><b>${nf(h.today)} <u>кВт</u></b></div><div><div class="cap">Цього місяця</div><b>${nf(h.month)} <u>кВт</u></b></div></div><div class="ld"><div class="top"><span class="cap">Завантаження генератора · ${nf(s.genNom || 260)} кВт</span><b>${h.load}%</b></div><div class="bar"><i style="width:${h.load}%"></i></div></div></section>${rows || '<div class="note">Квартир ще немає.</div>'}`;
+}
+function stats() {
+  const s = S.st; if (!s) return loading();
+  const p = S.per, H = s.hours[p], tot = H.city + H.gen, cp = tot ? Math.round(H.city / tot * 100) : 0, gp = tot ? 100 - cp : 0, sm = p === 'day' ? ' s' : '';
+  const seg = [['day', 'День'], ['month', 'Цей місяць'], ['all', 'Весь час']].map(([k, l]) => `<button class="${k === p ? 'on' : ''}" data-a="per" data-v="${k}">${l}</button>`).join('');
+  const box = (l, v, pc, col, cls, ic) => `<section class="c"><div class="ch" style="--ic:${col}">${I(ic)}<span class="cap" style="font-size:12.5px">${l}</span></div><div class="n ${cls}${sm}">${dur(v)}</div><div class="bar"><i style="width:${pc}%;background:${col}"></i></div><div class="cap" style="margin-top:6px">${pc}% від ${dur(tot)}</div></section>`;
+  let fuel; const D = s.month;
+  if (p === 'day') fuel = '<div class="note">За день паливо, гроші та вартість кВт не рахуються: вони з’являються після закриття місяця.</div>';
+  else if (!D) fuel = '<div class="note">Паливо, гроші та вартість кВт з’являться, коли буде закрито перший місяць.</div>';
+  else {
+    const fr = [['Паливо витрачено', nf(D.fuelL) + ' л'], ['Витрачено на паливо', nf(D.fuelCost) + ' грн'], ['Середня ціна літра', f2(D.price) + ' грн'], ['Витрата за годину', f1(D.fuelL / D.moto) + ' л/год'], ['Вартість 1 кВт', f2(D.start) + ' грн'], ['Тариф для мешканців', f2(D.final) + ' грн']];
+    fuel = `<section class="c"><div class="top"><div class="ch">${I('drop')}<span>Паливо та вартість</span></div><span class="chip">${esc(D.title.split(' ')[0])} · закрито</span></div>${fr.map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</section><div class="note">Новий місяць триває: паливо, гроші та вартість кВт з’являться, коли його буде закрито.</div>`;
+  }
+  const ev = s.events.length ? s.events.map(e => `<div class="row"><span class="rl"><i class="dt" style="background:${e.mode === 'city' ? 'var(--ok-dot)' : e.mode === 'gen' ? 'var(--gen-dot)' : 'var(--red)'}"></i>${esc(e.text)}</span><span class="cap">${hm(e.ts)}</span></div>`).join('') : '<div class="cap" style="padding:8px 0">Подій ще не було.</div>';
+  return head('Статистика', 'Будинок') + `<div class="seg">${seg}</div><div class="two">${box('Міське світло', H.city, cp, 'var(--ok-dot)', 'ok', 'pylon')}${box('Генератор', H.gen, gp, 'var(--gen-dot)', 'gn', 'gen')}</div>${fuel}<section class="c"><div class="ch">${I('clock')}<span>Останні події</span></div>${ev}</section>`;
+}
+function fin() {
+  const s = S.st; if (!s) return loading();
+  if (!aptRow()) return pick();
+  if (S.finS === 'idle') loadFin();
+  const h = head('Фінанси', sub());
+  if (S.finS === 'idle' || S.finS === 'loading') return h + '<div class="note">Завантаження…</div>';
+  if (S.finS === 'login') return h + `<section class="c"><div class="ch">${I('fin')}<span>Вхід до фінансів квартири ${esc(S.apt)}</span></div><p class="cap" style="margin:6px 0 10px">Введіть PIN-код вашої квартири. Його видає адміністратор.</p><input id="pin" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="PIN-код" aria-label="PIN-код">${S.pinErr ? '<p class="err">Невірний PIN-код</p>' : ''}<div style="margin-top:10px"><button class="btn" data-a="pin">Увійти</button></div></section>`;
+  if (S.finS === 'none') return h + '<div class="note">Розрахунок для цієї квартири ще не завантажено.</div>';
+  if (S.finS !== 'ok') return h + '<div class="note">Не вдалося завантажити дані. Спробуйте пізніше.</div>';
+  const D = S.fin.month, a = S.fin.row, debt = a.r < 0, pre = a.t, sum = debt ? pre - a.r : Math.max(0, pre - a.r);
+  return head('Фінанси', sub() + ' · ' + esc(D.title)) +
+    `<section class="hero${debt ? '' : ' pos'}"><div class="ch">${I('fin')}<span>Залишок коштів</span></div><div class="big">${nf(a.r)} <u>грн</u></div><div>${debt ? 'потрібно доплатити' : 'на вашому рахунку'}</div></section>
+<section class="c info"><div class="ch">${I('cal')}<span>Передоплата на ${esc(D.nx)}</span></div><div class="big s">${nf(pre)} <u>грн</u></div><div class="cap">дорівнює сумі за ${esc(D.mg)}</div><div class="row"><span>${debt ? 'Разом із доплатою' : 'З урахуванням залишку'}</span><b>${nf(sum)} грн</b></div></section>
+<section class="c">${[['Баланс на початок ' + D.mg, nf(a.b) + ' грн'], ['Спожито за місяць', nf(a.c) + ' кВт'], ['За електроенергію', nf(a.m) + ' грн'], ['Інші витрати', nf(a.o) + ' грн'], ['Усього до сплати', nf(a.t) + ' грн']].map(r => `<div class="row"><span>${esc(r[0])}</span><b>${r[1]}</b></div>`).join('')}</section>
+<p class="cap ctr"><a class="lnk" href="#" data-a="out">Вийти</a> · <a class="lnk" href="/admin">Адмін</a></p>`;
+}
+
+// ---------- графік відключень ----------
+function day(title, segs, now) {
+  let tot = 0, out = [], p = 0;
+  segs.forEach(([s, e]) => { if (s > p) out.push([p, s, 0]); out.push([s, e, 1]); p = e; tot += e - s; });
+  if (p < 24) out.push([p, 24, 0]);
+  const pr = Math.round(tot / 24 * 100);
+  const bar = segs.map(([s, e]) => `<span style="left:${s / 24 * 100}%;width:${(e - s) / 24 * 100}%"></span>`).join('') + (now == null ? '' : `<em style="left:${now / 24 * 100}%"></em>`);
+  return `<div><b>${title}</b><div class="tl">${bar}</div><div class="cap tk"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>${out.map(([s, e, k]) => `<div class="row"><span class="rl"><i class="dt" style="background:${k ? 'var(--red)' : 'var(--ok-dot)'}"></i>${t2(s)}–${t2(e)}</span><span class="cap">${du(e - s)}</span></div>`).join('')}<div class="cap" style="margin-top:12px">Разом за добу</div><div class="two sm"><div class="bad"><div class="cap">Без світла</div><b>${du(tot)} · ${pr}%</b></div><div class="good"><div class="cap">Зі світлом</div><b>${du(24 - tot)} · ${100 - pr}%</b></div></div></div>`;
+}
+const noDay = (t, txt) => `<div><b>${t}</b><div class="note ctr" style="margin-top:10px">${I('clock', 22)}<br><b style="color:var(--tx)">${txt}</b></div></div>`;
+function openDlg() {
+  const s = S.st; if (!s) return;
+  const n = nowH(), td = s.sched.today, tm = s.sched.tomorrow;
+  const a = td ? day('Сьогодні, ' + s.sched.todayLabel, td.segs, n) : noDay('Сьогодні, ' + s.sched.todayLabel, 'Графіка на сьогодні ще немає');
+  const b = tm ? day('Завтра, ' + s.sched.tomorrowLabel, tm.segs) : noDay('Завтра, ' + s.sched.tomorrowLabel, 'Графіка на завтра ще немає<br><span class="cap" style="font-weight:400">Зазвичай він з’являється близько 21–22 години вечора</span>');
+  let now = '';
+  if (td) {
+    const cur = td.segs.find(q => q[0] <= n && n < q[1]);
+    if (cur) now = `<div class="nw"><i class="dt" style="background:var(--red)"></i><span>Зараз за графіком: <b>світла немає, до ${t2(cur[1] % 24)}</b></span></div>`;
+    else { const nx = td.segs.find(q => q[0] > n); now = `<div class="nw"><i class="dt" style="background:var(--ok-dot)"></i><span>Зараз за графіком: <b>${nx ? 'світло є, до ' + t2(nx[0]) : 'світло є до кінця доби'}</b></span></div>`; }
+  }
+  dlg.innerHTML = `<div class="sheet"><div class="grab"></div><div class="top"><div><h2>Графік відключень</h2><span class="chip">Група ${esc(s.sched.group)}</span></div><button class="x" data-a="x" aria-label="Закрити">${I('x')}</button></div>${a}${b}${now}</div>`;
+  if (!dlg.open) dlg.showModal();
+}
+
+// ---------- рендер та події ----------
+function render() {
+  document.body.dataset.mode = S.st && S.st.mode === 'gen' ? 'gen' : 'city';
+  $('app').innerHTML = ({ home, all, stats, fin })[S.view]();
+  $('nav').innerHTML = '<div>' + Object.keys(TN).map(k => `<button class="tab${k === S.view ? ' on' : ''}" data-a="tab" data-v="${k}"${k === S.view ? ' aria-current="page"' : ''}>${I(k, 22)}${TN[k]}</button>`).join('') + '</div>';
+  tick(); if (dlg.open) openDlg();
+}
+function softRender() { const t = document.activeElement && document.activeElement.tagName; if (t === 'INPUT' || t === 'SELECT') return; render(); }
+async function load() {
+  try { const r = await fetch('/api/state' + (S.apt ? '?apt=' + encodeURIComponent(S.apt) : ''), { cache: 'no-store' }); if (!r.ok) throw 0; S.st = await r.json(); S.at = Date.now(); S.err = 0; } catch (e) { S.err = 1; }
+  softRender();
+}
+async function loadFin() {
+  S.finS = 'loading';
+  try { const r = await fetch('/api/finance?apt=' + encodeURIComponent(S.apt), { cache: 'no-store' }); if (r.status === 401) S.finS = 'login'; else if (!r.ok) S.finS = 'none'; else { S.fin = await r.json(); S.finS = 'ok'; } } catch (e) { S.finS = 'err'; }
+  render();
+}
+async function pinGo() {
+  const el = $('pin'); if (!el || !el.value) return;
+  try { const r = await fetch('/api/apt-login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ apt: S.apt, pin: el.value }) }); S.pinErr = r.ok ? 0 : 1; } catch (e) { S.pinErr = 1; }
+  S.finS = S.pinErr ? 'login' : 'idle'; render();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
+  if (a === 'per') S.per = v;
+  else if (a === 'dlg') openDlg();
+  else if (a === 'x') dlg.close();
+  else if (a === 'tab') location.hash = v;
+  else if (a === 'pin') pinGo();
+  else if (a === 'chg') { e.preventDefault(); S.apt = null; S.finS = 'idle'; try { localStorage.removeItem('apt'); } catch (_) {} render(); }
+  else if (a === 'out') { e.preventDefault(); fetch('/api/logout', { method: 'POST' }).then(() => { S.finS = 'idle'; render(); }); }
+});
+document.addEventListener('change', e => { if (e.target.id === 'apt' && e.target.value) { S.apt = e.target.value; S.finS = 'idle'; try { localStorage.setItem('apt', S.apt); } catch (_) {} load(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pin') pinGo(); });
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+function route() { const h = location.hash.slice(1); S.view = TN[h] ? h : 'home'; if (S.view === 'fin') S.finS = 'idle'; render(); window.scrollTo(0, 0); }
+window.addEventListener('hashchange', route);
+route(); load(); setInterval(load, 15000);

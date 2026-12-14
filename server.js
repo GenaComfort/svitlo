@@ -1,0 +1,255 @@
+'use strict';
+// Світло: сервер без зовнішніх залежностей (тільки Node.js).
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
+const { execFile } = require('child_process');
+const E = process.env;
+const PORT = +E.PORT || 3000, DATA = E.DATA_DIR || path.join(__dirname, 'data'), TZ = E.TZ_NAME || 'Europe/Kyiv';
+const SECRET = E.SECRET || crypto.randomBytes(32).toString('hex');
+const ADMIN_PW = E.ADMIN_PASSWORD || '', INGEST_KEY = E.INGEST_KEY || '';
+const GEN_KW = +E.GEN_KW || 260, MIN_V = +E.CITY_MIN_V || 150, STALE = (+E.STALE_MIN || 3) * 60000, DEMO = E.DEMO === '1';
+const PUB = path.join(__dirname, 'public');
+const RU = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+const UKN = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
+const UKG = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня'];
+
+// ---------- сховище (JSON-файл, атомарний запис) ----------
+fs.mkdirSync(DATA, { recursive: true });
+const DBF = path.join(DATA, 'db.json');
+let db = { apts: {}, dev: {}, periods: [], events: [], months: {}, pins: {}, sched: { group: E.OUTAGE_GROUP || '15.1', days: {} }, mode: 'unknown', modeSince: Date.now(), lastIngest: 0 };
+try { Object.assign(db, JSON.parse(fs.readFileSync(DBF, 'utf8'))); } catch (e) {}
+let dirty = false;
+const touch = () => { dirty = true; };
+function save() { if (!dirty) return; dirty = false; const t = DBF + '.tmp'; fs.writeFileSync(t, JSON.stringify(db)); fs.renameSync(t, DBF); }
+
+// ---------- час у часовому поясі ----------
+const FMT = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const lp = ts => { const o = {}; for (const p of FMT.formatToParts(ts)) o[p.type] = p.value; return o; };
+const dstr = ts => { const o = lp(ts); return o.year + '-' + o.month + '-' + o.day; };
+const hnow = ts => { const o = lp(ts); return +o.hour + (+o.minute) / 60 + (+o.second) / 3600; };
+const mid = ts => ts - hnow(ts) * 3600e3;
+
+// ---------- режим: місто / генератор ----------
+function evalMode(now) {
+  const f = d => d && now - d.ts < STALE, c = db.dev.city, g = db.dev.generator;
+  const cityOk = f(c) && c.v.length > 0 && Math.min(...c.v) >= MIN_V;
+  const genOn = f(g) && ((g.v.length && Math.max(...g.v) >= MIN_V) || g.p > 0.3);
+  return cityOk ? 'city' : genOn ? 'gen' : (f(c) || f(g)) ? 'off' : 'unknown';
+}
+function setMode(m, now) {
+  if (m === db.mode) return;
+  const last = db.periods[db.periods.length - 1];
+  if (last && last.e == null) last.e = now;
+  if (m === 'city' || m === 'gen') db.periods.push({ s: now, e: null, src: m });
+  if (m !== 'unknown' && db.mode !== 'unknown') { db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift(); }
+  db.mode = m; db.modeSince = now; touch();
+}
+
+// ---------- прийом даних від датчиків ----------
+function ingest(it, now) {
+  const dev = String(it.device || ''), ts = Math.min(+it.ts || now, now);
+  if (dev === 'city' || dev === 'generator') {
+    db.dev[dev] = { ts, p: +it.power_kw || 0, v: (it.voltage || []).map(Number).filter(Number.isFinite), e: +it.total_kwh || 0 };
+  } else if (dev.startsWith('apt:')) {
+    const a = dev.slice(4).trim(); if (!a) return;
+    const A = db.apts[a] || (db.apts[a] = { city0: 0, gen0: 0, c: 0, g: 0, d: {}, m: {} });
+    const tot = +it.total_kwh, prev = A.last;
+    let delta = 0; if (prev && Number.isFinite(tot) && tot >= prev.t) delta = tot - prev.t;
+    const k = db.mode === 'gen' ? 'g' : 'c', dk = dstr(ts), mk = dk.slice(0, 7);
+    A[k] += delta; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += delta; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += delta;
+    A.last = { ts, t: Number.isFinite(tot) ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0 };
+  } else return;
+  db.lastIngest = now; touch(); setMode(evalMode(now), now);
+}
+
+// ---------- стан для сторінки ----------
+const cmpA = (x, y) => { const a = x.split('/').map(Number), b = y.split('/').map(Number); return (a[0] - b[0]) || (a[1] - b[1]) || 0; };
+function hoursIn(from, to) {
+  let c = 0, g = 0;
+  for (const p of db.periods) { const s = Math.max(p.s, from), e = Math.min(p.e == null ? to : p.e, to); if (e > s) { if (p.src === 'city') c += (e - s) / 6e4; else g += (e - s) / 6e4; } }
+  return { city: Math.round(c), gen: Math.round(g) };
+}
+function state(aptQ) {
+  const now = Date.now(), td = dstr(now), yd = dstr(now - 864e5), tm = dstr(now + 864e5), mk = td.slice(0, 7), o = lp(now);
+  const apts = Object.keys(db.apts).sort(cmpA).map(a => {
+    const A = db.apts[a], fr = A.last && now - A.last.ts < STALE, d = A.d[td] || { c: 0, g: 0 }, y = A.d[yd] || { c: 0, g: 0 }, m = A.m[mk] || { c: 0, g: 0 };
+    return { a, cur: fr ? A.last.p : 0, today: d.c + d.g, yesterday: y.c + y.g, month: m.c + m.g, city: A.city0 + A.c, gen: A.gen0 + A.g };
+  });
+  const sum = k => apts.reduce((s, x) => s + x[k], 0);
+  const gd = db.dev.generator, gFresh = gd && now - gd.ts < STALE;
+  const genKw = db.mode === 'gen' ? (gFresh && gd.p > 0 ? gd.p : sum('cur')) : 0;
+  const house = { cur: sum('cur'), today: sum('today'), month: sum('month'), load: Math.min(100, Math.round(genKw / GEN_KW * 100)) };
+  const src = db.mode === 'gen' ? db.dev.generator : db.dev.city;
+  const events = db.events.slice(-3).reverse().map(e => ({ ts: e.ts, mode: e.mode, text: e.mode === 'city' ? 'Повернулося міське світло' : e.mode === 'gen' ? 'Увімкнувся генератор' : 'Зникло міське світло' }));
+  const A = db.apts[aptQ]; let history = [];
+  if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
+  const dayOf = k => db.sched.days[k] ? { segs: db.sched.days[k] } : null, lab = k => k.slice(8) + '.' + k.slice(5, 7);
+  const hours = { day: hoursIn(mid(now), now), month: hoursIn(mid(now) - (+o.day - 1) * 864e5, now), all: hoursIn(0, now) };
+  const mo = db.months[Object.keys(db.months).sort().pop()];
+  const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final } : null;
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode: db.mode, since: db.modeSince, updated: db.lastIngest, genNom: GEN_KW, apts, house, voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: db.mode === 'gen' ? 'gen' : 'city', hours, events, history, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+}
+function finance(apt) {
+  const id = Object.keys(db.months).sort().pop(); if (!id) return null;
+  const { apts, ...month } = db.months[id], row = apts.find(x => x.a === apt);
+  return row ? { month, row, apt } : null;
+}
+
+// ---------- PDF-розрахунок -> дані ----------
+const N = s => parseInt(String(s).replace(/[\s ]/g, '').replace('−', '-'), 10);
+const Dc = s => parseFloat(String(s).replace(/[\s ]/g, '').replace(',', '.'));
+function parseMonth(t) {
+  const mm = t.match(/Расч[её]т за\s+([А-Яа-яЁё]+)\s+(\d{4})/);
+  if (!mm) throw new Error('Не знайдено заголовок «Расчёт за <місяць> <рік>»');
+  const mi = RU.indexOf(mm[1].toLowerCase()); if (mi < 0) throw new Error('Невідомий місяць: ' + mm[1]);
+  const need = (re, fn) => { const m = t.match(re); if (!m) throw new Error('Не знайдено поле: ' + re.source.slice(0, 40)); return fn(m[1]); };
+  const NUM = '(\\d[\\d\\u00a0 ]*\\d|\\d)';
+  const moto = need(/МОТОЧАСЫ[\s\S]*?(\d[\d\s]*?)\s*ч(?=\s|$)/, N);
+  const f = t.match(/(\d[\d\s]*?)\s*л\s+([\d,]+)\s*грн\/л\s+(\d[\d\s]*?)\s*грн/); if (!f) throw new Error('Не знайдено блок «Топливо»');
+  const doc = { id: mm[2] + '-' + String(mi + 1).padStart(2, '0'), title: UKN[mi] + ' ' + mm[2], mn: UKN[mi].toLowerCase(), mg: UKG[mi], nx: UKN[(mi + 1) % 12].toLowerCase(), moto, fuelL: N(f[1]), price: Dc(f[2]), fuelCost: N(f[3]),
+    start: need(/Начальная стоимость[^\d]*([\d,]+)/, Dc), idle: need(/Холостой ход, грн\/кВт·ч[^\d]*([\d,]+)/, Dc), final: need(/Конечная стоимость[^\d]*([\d,]+)/, Dc),
+    idleApt: need(new RegExp('Холостой ход на квартиру[^\\d]*' + NUM), N), otherAll: need(new RegExp('Другие расходы, всего[^\\d]*' + NUM), N), otherApt: need(new RegExp('Другие расходы на квартиру[^\\d]*' + NUM), N), apts: [] };
+  for (const line of t.split(/\r?\n/)) {
+    const m = line.match(/^\s*(\d{1,2})\s+(\d\/\d+)\s*(\([^)]*\))?\s+(.*)$/); if (!m) continue;
+    const v = m[4].trim().split(/\s{2,}/).map(N); if (v.length !== 8 || v.some(x => !Number.isFinite(x))) continue;
+    const [s, b, e, c, mo, o, tt, r] = v;
+    doc.apts.push({ n: +m[1], a: m[2], f: m[3] ? (/А/.test(m[3]) ? 'A' : 'off') : '', s, b, e, c, m: mo, o, t: tt, r });
+  }
+  if (!doc.apts.length) throw new Error('Не знайдено рядки квартир');
+  const act = doc.apts.filter(x => x.f !== 'off'), S = k => act.reduce((q, x) => q + x[k], 0);
+  doc.tot = { s: S('s'), b: S('b'), e: S('e'), c: S('c'), m: S('m'), o: S('o'), t: S('t'), r: S('r') };
+  const problems = [];
+  doc.apts.forEach(x => { if (x.e - x.s !== x.c) problems.push(`${x.a}: показання ≠ споживання`); if (x.b - x.t !== x.r) problems.push(`${x.a}: баланс − до сплати ≠ залишок`); if (x.m + x.o !== x.t) problems.push(`${x.a}: за місяць + інші ≠ до сплати`); });
+  const it = t.match(/Итого\s+(.*)/); if (it) { const v = it[1].trim().split(/\s{2,}/).map(N); const k = ['s', 'b', 'e', 'c', 'm', 'o', 't', 'r']; if (v.length === 8) k.forEach((q, i) => { if (v[i] !== doc.tot[q]) problems.push(`Разом «${q}»: у PDF ${v[i]}, за рядками ${doc.tot[q]}`); }); }
+  return { doc, problems };
+}
+function pdfText(buf) {
+  return new Promise((ok, no) => {
+    const f = path.join(os.tmpdir(), 'up-' + crypto.randomBytes(6).toString('hex') + '.pdf'); fs.writeFileSync(f, buf);
+    execFile('pdftotext', ['-layout', f, '-'], { maxBuffer: 5e7 }, (e, out) => { fs.unlink(f, () => {}); e ? no(new Error('Не вдалося прочитати PDF (pdftotext): ' + e.message)) : ok(out); });
+  });
+}
+function applyMonth(doc) {
+  db.months[doc.id] = doc;
+  for (const x of doc.apts) if (!db.apts[x.a]) db.apts[x.a] = { city0: 0, gen0: x.e, c: 0, g: 0, d: {}, m: {} };
+  touch(); save();
+}
+// ---------- графік відключень (текст з бота) ----------
+function parseSchedule(text, now) {
+  const days = {}, y = dstr(now).slice(0, 4); let cur = null, group = null;
+  for (const ln of text.split(/\r?\n/)) {
+    const gm = ln.match(/груп[аи]\s*(\d+\.\d+)/i); if (gm) group = gm[1];
+    const h = ln.match(/(Сьогодні|Сегодня|Завтра)[^\d]*(\d{1,2})\.(\d{1,2})/i);
+    if (h) { cur = y + '-' + h[3].padStart(2, '0') + '-' + h[2].padStart(2, '0'); days[cur] = []; continue; }
+    const m = ln.match(/(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})/);
+    if (m && cur && !/🟢/.test(ln)) { const s = +m[1] + m[2] / 60; let e = +m[3] + m[4] / 60; if (e <= s) e = 24; days[cur].push([s, e]); }
+  }
+  for (const k of Object.keys(days)) days[k].sort((a, b) => a[0] - b[0]);
+  return { days, group };
+}
+
+// ---------- авторизація ----------
+const eq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const sig = s => crypto.createHmac('sha256', SECRET).update(s).digest('hex').slice(0, 32);
+const mkTok = (k, v) => { const b = k + '|' + v + '|' + (Date.now() + 30 * 864e5); return b + '|' + sig(b); };
+const chkTok = (t, k) => { if (!t) return null; const p = t.split('|'); if (p.length !== 4 || p[0] !== k || +p[2] < Date.now()) return null; return eq(sig(p.slice(0, 3).join('|')), p[3]) ? p[1] : null; };
+const cookies = req => { const o = {}; (req.headers.cookie || '').split(';').forEach(c => { const i = c.indexOf('='); if (i > 0) { try { o[c.slice(0, i).trim()] = decodeURIComponent(c.slice(i + 1).trim()); } catch (e) {} } }); return o; };
+const tries = new Map();
+const limited = ip => { const n = Date.now(), a = (tries.get(ip) || []).filter(t => n - t < 6e5); a.push(n); tries.set(ip, a); return a.length > 10; };
+const pinHash = (p, s) => crypto.scryptSync(String(p), s, 32).toString('hex');
+
+// ---------- HTTP ----------
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png' };
+function send(res, code, obj, headers) { res.writeHead(code, Object.assign({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, headers || {})); res.end(JSON.stringify(obj)); }
+function body(req, max) {
+  return new Promise((ok, no) => { const ch = []; let n = 0; req.on('data', d => { n += d.length; if (n > max) { no(Object.assign(new Error('Файл завеликий'), { status: 413 })); req.destroy(); } else ch.push(d); }); req.on('end', () => ok(Buffer.concat(ch))); req.on('error', no); });
+}
+const json = async (req, max = 2e6) => { const b = await body(req, max); try { return JSON.parse(b.toString() || '{}'); } catch (e) { throw Object.assign(new Error('Некоректний JSON'), { status: 400 }); } };
+function cookie(res, req, name, val, age) {
+  const sec = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
+  res.setHeader('Set-Cookie', [...(res.getHeader('Set-Cookie') || []), `${name}=${encodeURIComponent(val)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${age}${sec}`]);
+}
+function serve(res, p) {
+  const f = p === '/' ? '/index.html' : p === '/admin' ? '/admin.html' : p, fp = path.normalize(path.join(PUB, f));
+  if (!fp.startsWith(PUB)) return send(res, 403, { error: 'forbidden' });
+  fs.readFile(fp, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'content-type': TYPES[path.extname(fp)] || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); res.end(d); });
+}
+async function handle(req, res) {
+  const u = new URL(req.url, 'http://x'), p = u.pathname, M = req.method, ck = cookies(req);
+  const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
+  const isAdm = () => chkTok(ck.adm, 'adm') === '1';
+  if (p === '/health') return send(res, 200, { ok: true, mode: db.mode });
+  if (p === '/api/state' && M === 'GET') return send(res, 200, state(u.searchParams.get('apt')));
+  if (p === '/api/ingest' && M === 'POST') {
+    if (!INGEST_KEY || !eq(req.headers['x-api-key'] || '', INGEST_KEY)) return send(res, 401, { error: 'bad key' });
+    const b = await json(req, 1e6), now = Date.now(); (Array.isArray(b) ? b : [b]).forEach(i => ingest(i, now)); return send(res, 200, { ok: true, mode: db.mode });
+  }
+  if (p === '/api/login' && M === 'POST') {
+    if (limited(ip)) return send(res, 429, { error: 'too many' });
+    const b = await json(req); if (!ADMIN_PW || !eq(b.password || '', ADMIN_PW)) return send(res, 401, { error: 'bad password' });
+    cookie(res, req, 'adm', mkTok('adm', '1'), 30 * 86400); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/apt-login' && M === 'POST') {
+    if (limited(ip)) return send(res, 429, { error: 'too many' });
+    const b = await json(req), r = db.pins[b.apt];
+    if (!r || !eq(pinHash(b.pin || '', r.salt), r.hash)) return send(res, 401, { error: 'bad pin' });
+    cookie(res, req, 'apt', mkTok('apt', b.apt), 30 * 86400); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/logout' && M === 'POST') { cookie(res, req, 'apt', '', 0); cookie(res, req, 'adm', '', 0); return send(res, 200, { ok: true }); }
+  if (p === '/api/finance' && M === 'GET') {
+    const apt = u.searchParams.get('apt') || '';
+    if (!isAdm() && chkTok(ck.apt, 'apt') !== apt) return send(res, 401, { error: 'login' });
+    const f = finance(apt); return f ? send(res, 200, f) : send(res, 404, { error: 'no data' });
+  }
+  if (p.startsWith('/api/admin/')) {
+    if (!isAdm()) return send(res, 401, { error: 'admin' });
+    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY }); }
+    if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
+    if (p === '/api/admin/month' && M === 'POST') {
+      const d = await json(req, 5e6);
+      if (!/^\d{4}-\d{2}$/.test(d.id || '') || !Array.isArray(d.apts) || !d.apts.length || !d.apts.every(x => typeof x.a === 'string' && ['s', 'b', 'e', 'c', 'm', 'o', 't', 'r'].every(k => Number.isFinite(x[k])))) return send(res, 400, { error: 'Некоректні дані місяця' });
+      applyMonth(d); return send(res, 200, { ok: true, id: d.id, apts: d.apts.length });
+    }
+    if (p === '/api/admin/schedule' && M === 'POST') {
+      const b = await json(req), r = parseSchedule(String(b.text || ''), Date.now()); if (!Object.keys(r.days).length) return send(res, 422, { error: 'Не знайдено «Сьогодні, дд.мм» або «Завтра, дд.мм» з інтервалами' });
+      Object.assign(db.sched.days, r.days); if (r.group) db.sched.group = r.group; touch(); save(); return send(res, 200, { ok: true, days: r.days, group: db.sched.group });
+    }
+    if (p === '/api/admin/pins' && M === 'POST') {
+      const b = await json(req), out = {};
+      for (const a of Object.keys(db.apts).sort(cmpA)) if (b.reset || !db.pins[a]) { const pin = String(crypto.randomInt(100000, 1000000)), salt = crypto.randomBytes(8).toString('hex'); db.pins[a] = { salt, hash: pinHash(pin, salt) }; out[a] = pin; }
+      touch(); save(); return send(res, 200, { pins: out });
+    }
+  }
+  if (M === 'GET' && !p.startsWith('/api/')) return serve(res, p);
+  send(res, 404, { error: 'not found' });
+}
+const server = http.createServer((req, res) => { handle(req, res).catch(e => { if (!res.headersSent) send(res, e.status || 500, { error: e.message || 'error' }); else res.end(); }); });
+
+// ---------- фонові задачі ----------
+function tick() {
+  const now = Date.now(); setMode(evalMode(now), now);
+  const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }
+  const old = dstr(now - 3 * 864e5); for (const k of Object.keys(db.sched.days)) if (k < old) { delete db.sched.days[k]; touch(); }
+  save();
+}
+setInterval(tick, 30000); process.on('SIGTERM', () => { save(); process.exit(0); });
+
+// ---------- DEMO: тестові дані та імітація датчиків ----------
+function demo() {
+  const f = path.join(__dirname, 'sample', 'nov2026.json'); if (!fs.existsSync(f)) return;
+  const d = JSON.parse(fs.readFileSync(f, 'utf8')); if (!db.months[d.id]) applyMonth(d);
+  let lastTot = 60;
+  const step = () => {
+    const now = Date.now(), h = hnow(now), td = dstr(now), tm = dstr(now + 864e5);
+    db.sched.days[td] = db.sched.days[td] || [[0, 1.5], [3, 7.5], [9, 13.5], [15, 19.5], [21, 24]];
+    if (!db.sched.days[tm] && h >= 21) db.sched.days[tm] = [[0, 1.5], [4, 10.5], [13, 19.5], [22, 24]];
+    const out = db.sched.days[td].some(([s, e]) => h >= s && h < e);
+    ingest({ device: 'city', power_kw: out ? 0 : lastTot, voltage: out ? [0, 0, 0] : [229, 231, 228] }, now);
+    ingest({ device: 'generator', power_kw: out ? lastTot : 0, voltage: out ? [226, 228, 227] : [0, 0, 0] }, now);
+    let tot = 0;
+    for (const x of d.apts) { if (x.f === 'off') continue; const A = db.apts[x.a], p = Math.round(x.c / 319 * (0.5 + Math.random()) * 100) / 100; tot += p; ingest({ device: 'apt:' + x.a, power_kw: p, total_kwh: ((A && A.last && A.last.t) || x.e) + p * 20 / 3600 }, now); }
+    lastTot = tot;
+  };
+  step(); setInterval(step, 20000);
+}
+if (DEMO) demo();
+server.listen(PORT, () => console.log(`Світло запущено на порту ${PORT}${DEMO ? ' (DEMO)' : ''}; дані: ${DATA}`));
