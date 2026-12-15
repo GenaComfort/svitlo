@@ -60,6 +60,7 @@ function ingest(it, now) {
     const k = db.mode === 'gen' ? 'g' : 'c', dk = dstr(ts), mk = dk.slice(0, 7);
     A[k] += delta; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += delta; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += delta;
     A.last = { ts, t: Number.isFinite(tot) ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0 };
+    if (A.pkd !== dk) { A.pkd = dk; A.pkv = 0; } A.pkv = Math.max(A.pkv || 0, +it.power_kw || 0);
   } else return;
   db.lastIngest = now; touch(); setMode(evalMode(now), now);
 }
@@ -99,7 +100,7 @@ function state(aptQ) {
   const now = Date.now(), td = dstr(now), yd = dstr(now - 864e5), tm = dstr(now + 864e5), mk = td.slice(0, 7), o = lp(now);
   const apts = Object.keys(db.apts).sort(cmpA).map(a => {
     const A = db.apts[a], fr = A.last && now - A.last.ts < STALE, d = A.d[td] || { c: 0, g: 0 }, y = A.d[yd] || { c: 0, g: 0 }, m = A.m[mk] || { c: 0, g: 0 };
-    return { a, cur: fr ? A.last.p : 0, today: d.c + d.g, yesterday: y.c + y.g, month: m.c + m.g, city: A.city0 + A.c, gen: A.gen0 + A.g };
+    return { a, cur: fr ? A.last.p : 0, today: d.c + d.g, yesterday: y.c + y.g, month: m.c + m.g, mc: m.c, mg: m.g, pk: A.pkd === td ? A.pkv || 0 : 0, city: A.city0 + A.c, gen: A.gen0 + A.g };
   });
   const sum = k => apts.reduce((s, x) => s + x[k], 0);
   const gd = db.dev.generator, gFresh = gd && now - gd.ts < STALE;
@@ -107,7 +108,8 @@ function state(aptQ) {
   const house = { cur: sum('cur'), today: sum('today'), month: sum('month'), load: Math.min(100, Math.round(genKw / GEN_KW * 100)) };
   const src = db.mode === 'gen' ? db.dev.generator : db.dev.city;
   const events = db.events.slice(-3).reverse().map(e => ({ ts: e.ts, mode: e.mode, text: e.mode === 'city' ? 'Повернулося міське світло' : e.mode === 'gen' ? 'Увімкнувся генератор' : 'Зникло міське світло' }));
-  const A = db.apts[aptQ]; let history = [];
+  const A = db.apts[aptQ]; let history = [], week = [];
+  if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
   const dayOf = k => db.sched.days[k] ? { segs: db.sched.days[k] } : null, lab = k => k.slice(8) + '.' + k.slice(5, 7);
   const hours = { day: hoursIn(mid(now), now), month: hoursIn(mid(now) - (+o.day - 1) * 864e5, now), all: hoursIn(0, now) };
@@ -121,7 +123,7 @@ function state(aptQ) {
   }
   const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final } : null;
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, apts, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, events, history, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, apts, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
