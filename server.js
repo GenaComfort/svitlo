@@ -6,7 +6,7 @@ const E = process.env;
 const PORT = +E.PORT || 3000, DATA = E.DATA_DIR || path.join(__dirname, 'data'), TZ = E.TZ_NAME || 'Europe/Kyiv';
 const SECRET = E.SECRET || crypto.randomBytes(32).toString('hex');
 const ADMIN_PW = E.ADMIN_PASSWORD || '', INGEST_KEY = E.INGEST_KEY || '';
-const GEN_KW = +E.GEN_KW || 260, MIN_V = +E.CITY_MIN_V || 150, STALE = (+E.STALE_MIN || 3) * 60000, DEMO = E.DEMO === '1';
+const INPUT_A = +E.INPUT_A || 63, GEN_KW = +E.GEN_KW || 260, MIN_V = +E.CITY_MIN_V || 150, STALE = (+E.STALE_MIN || 3) * 60000, DEMO = E.DEMO === '1';
 const PUB = fs.existsSync(path.join(__dirname, 'public', 'index.html')) ? path.join(__dirname, 'public') : __dirname; // запасной вариант: файлы лежат в корне
 const PUB_OK = new Set(['index.html','admin.html','app.js','admin.js','style.css']);
 const RU = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
@@ -18,6 +18,7 @@ fs.mkdirSync(DATA, { recursive: true });
 const DBF = path.join(DATA, 'db.json');
 let db = { apts: {}, dev: {}, periods: [], events: [], months: {}, pins: {}, sched: { group: E.OUTAGE_GROUP || '15.1', days: {} }, mode: 'unknown', modeSince: Date.now(), lastIngest: 0 };
 try { Object.assign(db, JSON.parse(fs.readFileSync(DBF, 'utf8'))); } catch (e) {}
+db.hist = db.hist || [];
 let dirty = false;
 const touch = () => { dirty = true; };
 function save() { if (!dirty) return; dirty = false; const t = DBF + '.tmp'; fs.writeFileSync(t, JSON.stringify(db)); fs.renameSync(t, DBF); }
@@ -49,7 +50,8 @@ function setMode(m, now) {
 function ingest(it, now) {
   const dev = String(it.device || ''), ts = Math.min(+it.ts || now, now);
   if (dev === 'city' || dev === 'generator') {
-    db.dev[dev] = { ts, p: +it.power_kw || 0, v: (it.voltage || []).map(Number).filter(Number.isFinite), e: +it.total_kwh || 0 };
+    const arr = x => (Array.isArray(x) ? x : []).map(Number).filter(Number.isFinite);
+    db.dev[dev] = { ts, p: +it.power_kw || 0, v: arr(it.voltage), e: +it.total_kwh || 0, c: arr(it.current), pk: arr(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null };
   } else if (dev.startsWith('apt:')) {
     const a = dev.slice(4).trim(); if (!a) return;
     const A = db.apts[a] || (db.apts[a] = { city0: 0, gen0: 0, c: 0, g: 0, d: {}, m: {} });
@@ -68,6 +70,30 @@ function hoursIn(from, to) {
   let c = 0, g = 0;
   for (const p of db.periods) { const s = Math.max(p.s, from), e = Math.min(p.e == null ? to : p.e, to); if (e > s) { if (p.src === 'city') c += (e - s) / 6e4; else g += (e - s) / 6e4; } }
   return { city: Math.round(c), gen: Math.round(g) };
+}
+
+// ---------- «Енергія»: потік, фази, графік, обліки ----------
+const HIST_STEP = 300000;
+function sysData(now, mode, apts) {
+  const td = dstr(now), mk = td.slice(0, 7), act = mode === 'gen' ? 'gen' : 'city', dev = db.dev[act === 'gen' ? 'generator' : 'city'];
+  const real = !!(dev && now - dev.ts < STALE && dev.c && dev.c.length);
+  const capKw = act === 'gen' ? GEN_KW : Math.round(3 * 230 * INPUT_A / 100) / 10;
+  let v, c, pk, f, pf, p;
+  if (real) { v = dev.v; c = dev.c; pk = dev.pk.length ? dev.pk : v.map((x, i) => x * (c[i] || 0) * (dev.pf || 1) / 1000); f = dev.f; pf = dev.pf; p = dev.p || pk.reduce((q, x) => q + x, 0); }
+  else { const t = now / 6e4, w = [0, 1.7, 3.4];
+    v = [0, 1, 2].map(i => +(228 + 2.5 * Math.sin(t / 7 + i)).toFixed(1)); c = [0, 1, 2].map(i => +(22 + 9 * Math.sin(t / 23 + w[i]) + 3 * Math.sin(t / 5 + i)).toFixed(1));
+    pf = +(0.93 + 0.02 * Math.sin(t / 31)).toFixed(2); f = +(50 + 0.08 * Math.sin(t / 11)).toFixed(2); pk = v.map((x, i) => +(x * c[i] * pf / 1000).toFixed(2)); p = +pk.reduce((q, x) => q + x, 0).toFixed(1); }
+  const sumD = (k, per) => Object.values(db.apts).reduce((q, a) => q + ((per === 'd' ? a.d[td] : a.m[mk]) || { c: 0, g: 0 })[k], 0);
+  let en = { dc: sumD('c', 'd'), dg: sumD('g', 'd'), mc: sumD('c', 'm'), mg: sumD('g', 'm'), ac: apts.reduce((q, x) => q + x.city, 0), ag: apts.reduce((q, x) => q + x.gen, 0) };
+  const enDemo = Object.values(en).every(x => !x);
+  if (enDemo) { const h = hnow(now); en = { dc: +(h * 7.5).toFixed(1), dg: +(h * 3.1).toFixed(1), mc: 3920, mg: 2105, ac: 61400, ag: 38250 }; }
+  const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
+  let hist = db.hist.filter(h => h.t > now - 864e5).map(h => ({ t: h.t, p: h.p, m: h.m })), hDemo = false;
+  if (hist.length < 6) { hDemo = true; hist = []; const segs = d => db.sched.days[d] || [];
+    for (let t = Math.floor((now - 864e5) / HIST_STEP) * HIST_STEP; t <= now; t += HIST_STEP) { const h = hnow(t), dd = dstr(t), gen = segs(dd).some(q => q[0] <= h && h < q[1]);
+      hist.push({ t, p: +Math.max(2, 17 + 9 * Math.sin((h - 9) / 24 * 6.283) + 3 * Math.sin(t / 2e6) + 2 * Math.sin(t / 7e5)).toFixed(1), m: gen ? 'gen' : 'city' }); } }
+  return { demo: !real, enDemo, hDemo, src: act, p, capKw, loadPct: Math.round(p / capKw * 100), phases: v.map((x, i) => ({ v: x, a: c[i] || 0, kw: pk[i] || 0, pct: Math.round((c[i] || 0) / INPUT_A * 100) })), freq: f, pf, inputA: INPUT_A, en,
+    tariff: mo ? mo.final : null, fuel: mo && mo.moto > 0 ? { lph: +(mo.fuelL / mo.moto).toFixed(1), price: mo.price } : null, hist };
 }
 function state(aptQ) {
   const now = Date.now(), td = dstr(now), yd = dstr(now - 864e5), tm = dstr(now + 864e5), mk = td.slice(0, 7), o = lp(now);
@@ -95,7 +121,7 @@ function state(aptQ) {
   }
   const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final } : null;
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, apts, house, voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, events, history, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, apts, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, events, history, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -297,6 +323,8 @@ async function autoSched() {
 // ---------- фонові задачі ----------
 function tick() {
   const now = Date.now(); setMode(evalMode(now), now);
+  { const src = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, last = db.hist[db.hist.length - 1];
+    if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }
   const old = dstr(now - 3 * 864e5); for (const k of Object.keys(db.sched.days)) if (k < old) { delete db.sched.days[k]; touch(); }
   save();

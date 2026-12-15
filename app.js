@@ -4,9 +4,9 @@ const $ = id => document.getElementById(id), dlg = $('dlg');
 const S = { view: 'home', per: 'month', apt: null, st: null, at: 0, fin: null, finS: 'idle', err: 0, pinErr: 0, auth: true, list: [], lpin: '' };
 try { S.apt = localStorage.getItem('apt') || null; } catch (_) {}
 
-const P = { bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01"/>', cc: '<rect x="3" y="5" width="15" height="15" rx="3"/><path d="M8 3v4M13 3v4M3 10h15"/><circle cx="17" cy="17" r="4.5"/><path d="M17 15v2l1.2 1"/>', meter: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h4"/>', pylon: '<path d="M12 3l-5 18M12 3l5 18M8.5 9h7M7.5 14h9M9 9l6 5M15 9l-6 5M9 3h6"/>', gen: '<rect x="3" y="7" width="18" height="11" rx="2.5"/><path d="M12 9.5l-2.5 3.5h4L11 16.5M6 18v2M18 18v2"/>', chart: '<path d="M5 20V11M12 20V5M19 20v-7"/>', stats: '<path d="M5 20V11M12 20V5M19 20v-7"/>', home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>', all: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-5h4v5"/>', fin: '<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', drop: '<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/>', chev: '<path d="M9 6l6 6-6 6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', users: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 3-6 6-6s6 2.5 6 6M16 11a3 3 0 0 0 0-6M17 14c2.5.5 4 2.5 4 6"/>' };
+const P = { sys: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>', bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01"/>', cc: '<rect x="3" y="5" width="15" height="15" rx="3"/><path d="M8 3v4M13 3v4M3 10h15"/><circle cx="17" cy="17" r="4.5"/><path d="M17 15v2l1.2 1"/>', meter: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h4"/>', pylon: '<path d="M12 3l-5 18M12 3l5 18M8.5 9h7M7.5 14h9M9 9l6 5M15 9l-6 5M9 3h6"/>', gen: '<rect x="3" y="7" width="18" height="11" rx="2.5"/><path d="M12 9.5l-2.5 3.5h4L11 16.5M6 18v2M18 18v2"/>', chart: '<path d="M5 20V11M12 20V5M19 20v-7"/>', stats: '<path d="M5 20V11M12 20V5M19 20v-7"/>', home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>', all: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-5h4v5"/>', fin: '<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', drop: '<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/>', chev: '<path d="M9 6l6 6-6 6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', users: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 3-6 6-6s6 2.5 6 6M16 11a3 3 0 0 0 0-6M17 14c2.5.5 4 2.5 4 6"/>' };
 const I = (n, s = 18) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
-const TN = { home: 'Моя квартира', all: 'Усі квартири', stats: 'Статистика', fin: 'Фінанси' };
+const TN = { home: 'Моя квартира', all: 'Усі квартири', sys: 'Енергія', stats: 'Статистика', fin: 'Фінанси' };
 const NM = { city: 'Міська мережа', gen: 'Генератор', off: 'Світла немає', unknown: 'Немає даних' };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nf = n => { n = Math.round(+n) || 0; return (n < 0 ? '−' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); };
@@ -88,6 +88,28 @@ function all() {
   return head('Усі квартири', `${s.apts.length} квартир · споживання в кВт`) + statusCard() +
     `<section class="c cur"><div class="ch">${I('users')}<span>Увесь будинок</span></div><div class="tri"><div><div class="cap">Поточне</div><b>${f1(h.cur)} <u>кВт</u></b></div><div><div class="cap">За сьогодні</div><b>${nf(h.today)} <u>кВт</u></b></div><div><div class="cap">Цього місяця</div><b>${nf(h.month)} <u>кВт</u></b></div></div><div class="ld"><div class="top"><span class="cap">Завантаження генератора · ${nf(s.genNom || 260)} кВт</span><b>${h.load}%</b></div><div class="bar"><i style="width:${h.load}%"></i></div></div></section>${rows || '<div class="note">Квартир ще немає.</div>'}`;
 }
+
+function sys() {
+  const s = S.st; if (!s) return loading(); const y = s.sys, on = s.mode === 'city' || s.mode === 'gen', act = y.src;
+  const dm = f => f ? '<i class="dm">демо</i>' : '';
+  const node = (k, l, ic) => `<div class="fn${on && act === k ? ' on ' + k : ''}"><span>${I(ic, 22)}</span><b>${l}</b><em>${on && act === k ? f1(y.p) + ' кВт' : '—'}</em></div>`;
+  const flow = `<section class="c"><div class="ch">${I('bolt')}<span>Енергопотік</span>${dm(y.demo)}</div><div class="fl">${node('city', 'Місто', 'pylon')}<span class="ar${on && act === 'city' ? ' on' : ''}"></span><div class="fn hs"><span>${I('home', 22)}</span><b>Будинок</b><em>${f1(y.p)} кВт</em></div><span class="ar r${on && act === 'gen' ? ' on' : ''}"></span>${node('gen', 'Генератор', 'gen')}</div>
+<div class="ld"><div class="top"><span class="cap">Навантаження вводу · ліміт ${f1(y.capKw)} кВт</span><b>${y.loadPct}%</b></div><div class="bar"><i style="width:${Math.min(100, y.loadPct)}%"></i></div></div></section>`;
+  const tot = y.phases.reduce((q, x) => q + x.a, 0);
+  const ph = `<section class="c"><div class="ch">${I('stats')}<span>Фази</span>${dm(y.demo)}</div><div class="ph">${y.phases.map((x, i) => `<div class="pc"><div class="cap">L${i + 1}</div><b>${f1(x.v)}<u> В</u></b><b>${f1(x.a)}<u> А</u></b><div class="cap">${f2(x.kw)} кВт</div><div class="bar"><i style="width:${Math.min(100, x.pct)}%"></i></div><div class="cap">${x.pct}% від ${y.inputA} А</div></div>`).join('')}</div>
+${[['Сумарний струм', f1(tot) + ' А'], ['Частота', y.freq == null ? '—' : f2(y.freq) + ' Гц'], ['cos φ', y.pf == null ? '—' : f2(y.pf)]].map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</section>`;
+  const H = y.hist, now = s.now.ts, t0 = now - 864e5, mx = Math.max(1, ...H.map(h => h.p)) * 1.1, X = t => 10 + (t - t0) / 864e5 * 300, Y = p => 100 - p / mx * 90;
+  let bands = '', line = '';
+  H.forEach((h, i) => { const n = H[i + 1], x1 = X(h.t), x2 = n ? X(n.t) : X(now); bands += `<rect x="${x1.toFixed(1)}" y="8" width="${Math.max(0, x2 - x1 + 0.6).toFixed(1)}" height="92" fill="${h.m === 'gen' ? 'var(--gen-dot)' : 'var(--ok-dot)'}" opacity=".18"/>`; line += (i ? 'L' : 'M') + x1.toFixed(1) + ' ' + Y(h.p).toFixed(1); });
+  const pv = H.map(h => h.p), avg = pv.length ? pv.reduce((q, x) => q + x, 0) / pv.length : 0;
+  const chart = `<section class="c"><div class="ch">${I('clock')}<span>Потужність за добу</span>${dm(y.hDemo)}</div><svg viewBox="0 0 320 118" class="gr" role="img" aria-label="Графік потужності за добу">${bands}<path d="${line}" fill="none" stroke="var(--tx)" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 100H310" stroke="var(--line)"/>${[0, 6, 12, 18, 24].map((h, i) => `<text x="${10 + i * 75}" y="115" font-size="8.5" fill="var(--mu)" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}">${i === 4 ? 'зараз' : '−' + (24 - h) + ' г'}</text>`).join('')}</svg>
+<div class="tri"><div><div class="cap">Максимум</div><b>${f1(Math.max(0, ...pv))} <u>кВт</u></b></div><div><div class="cap">Середнє</div><b>${f1(avg)} <u>кВт</u></b></div><div><div class="cap">Мінімум</div><b>${f1(pv.length ? Math.min(...pv) : 0)} <u>кВт</u></b></div></div><div class="cap" style="margin-top:8px"><i class="lg" style="background:var(--ok-dot)"></i>місто <i class="lg" style="background:var(--gen-dot);margin-left:10px"></i>генератор</div></section>`;
+  const e = y.en, t = y.tariff, gt = t ? ' · ≈ ' + nf(e.dg * t) + ' грн' : '';
+  const rows = [['Сьогодні, місто', nf(e.dc) + ' кВт·год'], ['Сьогодні, генератор', nf(e.dg) + ' кВт·год' + gt], ['За місяць, місто', nf(e.mc) + ' кВт·год'], ['За місяць, генератор', nf(e.mg) + ' кВт·год' + (t ? ' · ≈ ' + nf(e.mg * t) + ' грн' : '')], ['За весь час, місто', nf(e.ac) + ' кВт·год'], ['За весь час, генератор', nf(e.ag) + ' кВт·год']];
+  const mx2 = [['Тариф генератора', t ? f2(t) + ' грн/кВт·год' : '—']].concat(y.fuel ? [['Витрата палива', f1(y.fuel.lph) + ' л/мотогод'], ['Ціна літра', f2(y.fuel.price) + ' грн']] : []);
+  const acc = `<section class="c"><div class="ch">${I('fin')}<span>Обліки</span>${dm(y.enDemo)}</div>${rows.concat(mx2).map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}<div class="cap" style="margin-top:8px">Вартість орієнтовна: кВт·год × кінцевий тариф останнього розрахунку.</div></section>`;
+  return head('Енергія', 'Стан вводу та споживання') + statusCard() + flow + ph + chart + acc;
+}
 function stats() {
   const s = S.st; if (!s) return loading();
   const p = S.per, H = s.hours[p], tot = H.city + H.gen, cp = tot ? Math.round(H.city / tot * 100) : 0, gp = tot ? 100 - cp : 0, sm = p === 'day' ? ' s' : '';
@@ -157,7 +179,7 @@ function openDlg() {
 function render() {
   document.body.dataset.mode = S.st && S.st.mode === 'gen' ? 'gen' : 'city';
   if (!S.auth) { $('app').innerHTML = loginScr(); $('nav').innerHTML = ''; return; }
-  $('app').innerHTML = ({ home, all, stats, fin })[S.view]();
+  $('app').innerHTML = ({ home, all, sys, stats, fin })[S.view]();
   $('nav').innerHTML = '<div>' + Object.keys(TN).map(k => `<button class="tab${k === S.view ? ' on' : ''}" data-a="tab" data-v="${k}"${k === S.view ? ' aria-current="page"' : ''}>${I(k, 22)}${TN[k]}</button>`).join('') + '</div>';
   tick(); if (dlg.open) openDlg();
 }
@@ -173,7 +195,7 @@ async function load() {
       if (!r.ok) throw 0;
       S.st = await r.json(); S.at = Date.now(); S.err = 0; S.auth = true;
       const pv = new URLSearchParams(location.search).get('preview'); // ?preview=city або ?preview=gen: лише перегляд інтерфейсу
-      if (pv === 'city' || pv === 'gen') { S.st.mode = pv; S.st.est = false; S.st.since = S.st.since || Date.now(); }
+      if (pv === 'city' || pv === 'gen') { S.st.mode = pv; S.st.est = false; { const y = S.st.sys; y.src = pv; y.capKw = pv === 'gen' ? S.st.genNom : Math.round(3 * 230 * y.inputA / 100) / 10; y.loadPct = Math.round(y.p / y.capKw * 100); } S.st.since = S.st.since || Date.now(); }
       if (S.st.me) { S.apt = S.st.me; try { localStorage.setItem('apt', S.apt); } catch (_) {} }
     }
   } catch (e) { S.err = 1; }
