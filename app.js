@@ -83,7 +83,7 @@ function home() {
 }
 function all() {
   const s = S.st; if (!s) return loading();
-  const h = s.house, rows = s.apts.map(x => { const own = x.a === S.apt;
+  const h = s.house, rows = s.apts.slice().sort((p, q) => (q.a === S.apt) - (p.a === S.apt)).map(x => { const own = x.a === S.apt;
     return `<div class="c rw${own ? ' own' : ''}"><div><b>Кв. ${esc(x.a)}${own ? '<em>ви</em>' : ''}</b><div class="cap">сьогодні ${fk(x.today)} · цей місяць ${nf(x.month)}</div></div><div class="r"><div class="cap">поточне</div><b>${f1(x.cur)} кВт</b></div></div>`; }).join('');
   return head('Усі квартири', `${s.apts.length} квартир · споживання в кВт`) + statusCard() +
     `<section class="c cur"><div class="ch">${I('users')}<span>Увесь будинок</span></div><div class="tri"><div><div class="cap">Поточне</div><b>${f1(h.cur)} <u>кВт</u></b></div><div><div class="cap">За сьогодні</div><b>${nf(h.today)} <u>кВт</u></b></div><div><div class="cap">Цього місяця</div><b>${nf(h.month)} <u>кВт</u></b></div></div><div class="ld"><div class="top"><span class="cap">Завантаження генератора · ${nf(s.genNom || 260)} кВт</span><b>${h.load}%</b></div><div class="bar"><i style="width:${h.load}%"></i></div></div></section>${rows || '<div class="note">Квартир ще немає.</div>'}`;
