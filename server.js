@@ -175,7 +175,7 @@ function state(aptQ) {
     else { mode = 'city'; const prev = segs.filter(q => q[1] <= h).pop(); since = prev ? m0 + prev[1] * 3600e3 : (yl && yl[1] < 24 ? m0 - (24 - yl[1]) * 3600e3 : m0); }
   }
   const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
-  const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final } : null;
+  const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final, idle: mo.idle, idleApt: mo.idleApt, otherAll: mo.otherAll, otherApt: mo.otherApt, kwh: mo.tot ? mo.tot.c : 0, avgKw: mo.avgKw || (mo.moto && mo.tot ? +(mo.tot.c / mo.moto).toFixed(2) : 0), lph: mo.lph || (mo.moto ? +(mo.fuelL / mo.moto).toFixed(2) : 0), lpk: mo.lpk || (mo.tot && mo.tot.c ? +(mo.fuelL / mo.tot.c).toFixed(3) : 0) } : null;
   return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, gen, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
@@ -189,7 +189,8 @@ function finance(apt) {
     if (!d.bal) { const idle = x.m > 0 && x.f !== 'off' ? Math.min(x.m, d.idleApt || 0) : 0; br = { title: d.title, c: x.c, el: x.m - idle, idle, o: x.o, t: x.t }; } }
   const lastFull = ids.filter(k => !db.months[k].bal).pop(), lx = lastFull && db.months[lastFull].apts.find(z => z.a === apt);
   if (lx && lx.r != null && id === lastFull) hist.push({ id: 'end', title: 'після розрахунку', b: lx.r, bal: false, end: true });
-  return { month, row, apt, hist: hist.slice(-13), br };
+  const lf = ids.filter(k => !db.months[k].bal).pop(), calc = lf ? (({ apts: _a, ...m }) => ({ ...m, kwh: m.tot ? m.tot.c : 0, avgKw: m.avgKw || (m.moto && m.tot ? +(m.tot.c / m.moto).toFixed(2) : 0), lph: m.lph || (m.moto ? +(m.fuelL / m.moto).toFixed(2) : 0), lpk: m.lpk || (m.tot && m.tot.c ? +(m.fuelL / m.tot.c).toFixed(3) : 0) }))(db.months[lf]) : null;
+  return { month, row, apt, hist: hist.slice(-13), br, calc };
 }
 
 // ---------- PDF-розрахунок -> дані ----------
@@ -210,6 +211,9 @@ function parseMonth(t) {
   const doc = { id: mm[2] + '-' + String(mi + 1).padStart(2, '0'), title: UKN[mi] + ' ' + mm[2], mn: UKN[mi].toLowerCase(), mg: UKG[mi], nx: UKN[(mi + 1) % 12].toLowerCase(), moto, fuelL: N(f[1]), price: Dc(f[2]), fuelCost: N(String(f[3]).replace(/,\d+$/, '')),
     start: need(/Начальная стоимость[^\d]*([\d,]+)/, Dc), idle: need(/Холостой ход, грн\/кВт·ч[^\d]*([\d,]+)/, Dc), final: need(/Конечная стоимость[^\d]*([\d,]+)/, Dc),
     idleApt: need(new RegExp('Холостой ход на квартиру[^\\d]*' + NUM), N), otherAll: need(new RegExp('Другие расходы, всего[^\\d]*' + NUM), N), otherApt: need(new RegExp('Другие расходы на квартиру[^\\d]*' + NUM), N), apts: [] };
+  const o1 = re => { const m = t.match(re); return m ? Dc(m[1]) : null; };
+  const avgKw = o1(/([\d,]+)\s*кВт\/ч/), lph = o1(/([\d,]+)\s*л в час/), lpk = o1(/([\d,]+)\s*л на кВт/);
+  if (avgKw) doc.avgKw = avgKw; if (lph) doc.lph = lph; if (lpk) doc.lpk = lpk;
   let full = 0;
   for (const line of t.split(/\r?\n/)) {
     const m = line.match(/^\s*(\d{1,2})\s+(\d\/\d+)\s*(\([^)]*\))?\s+(.*)$/); if (!m) continue;
