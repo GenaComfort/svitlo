@@ -236,7 +236,7 @@ ${finExtra()}
   return head('Фінанси', sub() + ' · ' + esc(D.title)) +
     `<section class="hero${debt ? '' : ' pos'}"><div class="ch">${I('fin')}<span>Залишок коштів</span></div><div class="big">${nf(a.r)} <u>грн</u></div><div>${debt ? 'потрібно доплатити' : 'на вашому рахунку'}</div></section>
 <section class="c info"><div class="ch">${I('cal')}<span>Передоплата на ${esc(D.nx)}</span></div><div class="big s">${nf(pre)} <u>грн</u></div><div class="cap">дорівнює сумі за ${esc(D.mg)}</div><div class="row"><span>${debt ? 'Разом із доплатою' : 'З урахуванням залишку'}</span><b>${nf(sum)} грн</b></div></section>
-<section class="c">${[['Баланс на початок ' + D.mg, nf(a.b) + ' грн'], ['Спожито за місяць', nf(a.c) + ' кВт'], ['За електроенергію', nf(a.m) + ' грн'], ['Інші витрати', nf(a.o) + ' грн'], ['Усього до сплати', nf(a.t) + ' грн']].map(r => `<div class="row"><span>${esc(r[0])}</span><b>${r[1]}</b></div>`).join('')}</section>
+<section class="c">${[['Баланс на початок ' + D.mg, nf(a.b) + ' грн'], ['Спожито за місяць', nf(a.c) + ' кВт'], ['За електроенергію', nf(a.m) + ' грн'], ['Інші витрати', nf(a.o) + ' грн'], ['Усього до сплати', nf(a.t) + ' грн']].map((r, i, L) => `<div class="row${i === L.length - 1 ? ' tt' : ''}"><span>${esc(r[0])}</span><b>${r[1]}</b></div>`).join('')}</section>
 ${finExtra()}
 <p class="cap ctr"><a class="lnk" href="#" data-a="out">Вийти</a> · <a class="lnk" href="/admin">Адмін</a></p>`;
 }
