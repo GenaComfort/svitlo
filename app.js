@@ -366,3 +366,7 @@ route(); load(); pushInit();
 setInterval(() => { if (S.apt === '0/0' ? Date.now() - lastLoad >= 4500 : Date.now() - lastLoad >= 14500) load(); }, 1000);
 
 document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.pk; if (!k || !PS.prefs) return; PS.prefs[k] = e.target.checked; pushPrefs(PS.prefs); });
+
+// червоний бейдж на іконці: скидається, коли застосунок відкрито
+const clearBadge = () => { try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (_) {} };
+clearBadge(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') clearBadge(); }); window.addEventListener('focus', clearBadge);
