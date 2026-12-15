@@ -94,9 +94,9 @@ function sys() {
   const dm = f => f ? '<i class="dm">демо</i>' : '';
   const node = (k, l, ic) => `<div class="fn${on && act === k ? ' on ' + k : ''}"><span>${I(ic, 22)}</span><b>${l}</b><em>${on && act === k ? f1(y.p) + ' кВт' : '—'}</em></div>`;
   const flow = `<section class="c"><div class="ch">${I('bolt')}<span>Енергопотік</span>${dm(y.demo)}</div><div class="fl">${node('city', 'Місто', 'pylon')}<span class="ar${on && act === 'city' ? ' on' : ''}"></span><div class="fn hs"><span>${I('home', 22)}</span><b>Будинок</b><em>${f1(y.p)} кВт</em></div><span class="ar r${on && act === 'gen' ? ' on' : ''}"></span>${node('gen', 'Генератор', 'gen')}</div>
-<div class="ld"><div class="top"><span class="cap">Навантаження вводу · ліміт ${f1(y.capKw)} кВт</span><b>${y.loadPct}%</b></div><div class="bar"><i style="width:${Math.min(100, y.loadPct)}%"></i></div></div></section>`;
+<div class="ld"><div class="top"><span class="cap">Завантаження генератора · ${nf(y.capKw)} кВт</span><b>${y.loadPct}%</b></div><div class="bar"><i style="width:${Math.min(100, y.loadPct)}%"></i></div></div></section>`;
   const tot = y.phases.reduce((q, x) => q + x.a, 0);
-  const ph = `<section class="c"><div class="ch">${I('stats')}<span>Фази</span>${dm(y.demo)}</div><div class="ph">${y.phases.map((x, i) => `<div class="pc"><div class="cap">L${i + 1}</div><b>${f1(x.v)}<u> В</u></b><b>${f1(x.a)}<u> А</u></b><div class="cap">${f2(x.kw)} кВт</div><div class="bar"><i style="width:${Math.min(100, x.pct)}%"></i></div><div class="cap">${x.pct}% від ${y.inputA} А</div></div>`).join('')}</div>
+  const ph = `<section class="c"><div class="ch">${I('stats')}<span>Фази</span>${dm(y.demo)}</div><div class="ph">${y.phases.map((x, i) => `<div class="pc"><div class="cap">L${i + 1}</div><b>${f1(x.v)}<u> В</u></b><b>${f1(x.a)}<u> А</u></b><div class="cap">${f2(x.kw)} кВт</div><div class="bar"><i style="width:${Math.min(100, x.pct)}%"></i></div><div class="cap">${x.pct}% струму · ${x.kpct}% потужності</div></div>`).join('')}</div>
 ${[['Сумарний струм', f1(tot) + ' А'], ['Частота', y.freq == null ? '—' : f2(y.freq) + ' Гц'], ['cos φ', y.pf == null ? '—' : f2(y.pf)]].map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</section>`;
   const H = y.hist, now = s.now.ts, t0 = now - 864e5, mx = Math.max(1, ...H.map(h => h.p)) * 1.1, X = t => 10 + (t - t0) / 864e5 * 300, Y = p => 100 - p / mx * 90;
   let bands = '', line = '';
@@ -195,7 +195,7 @@ async function load() {
       if (!r.ok) throw 0;
       S.st = await r.json(); S.at = Date.now(); S.err = 0; S.auth = true;
       const pv = new URLSearchParams(location.search).get('preview'); // ?preview=city або ?preview=gen: лише перегляд інтерфейсу
-      if (pv === 'city' || pv === 'gen') { S.st.mode = pv; S.st.est = false; { const y = S.st.sys; y.src = pv; y.capKw = pv === 'gen' ? S.st.genNom : Math.round(3 * 230 * y.inputA / 100) / 10; y.loadPct = Math.round(y.p / y.capKw * 100); } S.st.since = S.st.since || Date.now(); }
+      if (pv === 'city' || pv === 'gen') { S.st.mode = pv; S.st.est = false; { const y = S.st.sys; y.src = pv; y.capKw = S.st.genNom; y.loadPct = pv === 'gen' ? Math.min(100, Math.round(y.p / y.capKw * 100)) : 0; } S.st.since = S.st.since || Date.now(); }
       if (S.st.me) { S.apt = S.st.me; try { localStorage.setItem('apt', S.apt); } catch (_) {} }
     }
   } catch (e) { S.err = 1; }

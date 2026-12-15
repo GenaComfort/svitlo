@@ -77,7 +77,7 @@ const HIST_STEP = 300000;
 function sysData(now, mode, apts) {
   const td = dstr(now), mk = td.slice(0, 7), act = mode === 'gen' ? 'gen' : 'city', dev = db.dev[act === 'gen' ? 'generator' : 'city'];
   const real = !!(dev && now - dev.ts < STALE && dev.c && dev.c.length);
-  const capKw = act === 'gen' ? GEN_KW : Math.round(3 * 230 * INPUT_A / 100) / 10;
+  const capKw = GEN_KW;
   let v, c, pk, f, pf, p;
   if (real) { v = dev.v; c = dev.c; pk = dev.pk.length ? dev.pk : v.map((x, i) => x * (c[i] || 0) * (dev.pf || 1) / 1000); f = dev.f; pf = dev.pf; p = dev.p || pk.reduce((q, x) => q + x, 0); }
   else { const t = now / 6e4, w = [0, 1.7, 3.4];
@@ -92,7 +92,7 @@ function sysData(now, mode, apts) {
   if (hist.length < 6) { hDemo = true; hist = []; const segs = d => db.sched.days[d] || [];
     for (let t = Math.floor((now - 864e5) / HIST_STEP) * HIST_STEP; t <= now; t += HIST_STEP) { const h = hnow(t), dd = dstr(t), gen = segs(dd).some(q => q[0] <= h && h < q[1]);
       hist.push({ t, p: +Math.max(2, 17 + 9 * Math.sin((h - 9) / 24 * 6.283) + 3 * Math.sin(t / 2e6) + 2 * Math.sin(t / 7e5)).toFixed(1), m: gen ? 'gen' : 'city' }); } }
-  return { demo: !real, enDemo, hDemo, src: act, p, capKw, loadPct: Math.round(p / capKw * 100), phases: v.map((x, i) => ({ v: x, a: c[i] || 0, kw: pk[i] || 0, pct: Math.round((c[i] || 0) / INPUT_A * 100) })), freq: f, pf, inputA: INPUT_A, en,
+  return { demo: !real, enDemo, hDemo, src: act, p, capKw, loadPct: act === 'gen' ? Math.min(100, Math.round(p / capKw * 100)) : 0, phases: v.map((x, i) => { const sa = c.reduce((q, z) => q + z, 0), sk = pk.reduce((q, z) => q + z, 0); return { v: x, a: c[i] || 0, kw: pk[i] || 0, pct: sa ? Math.round((c[i] || 0) / sa * 100) : 0, kpct: sk ? Math.round((pk[i] || 0) / sk * 100) : 0 }; }), freq: f, pf, inputA: INPUT_A, en,
     tariff: mo ? mo.final : null, fuel: mo && mo.moto > 0 ? { lph: +(mo.fuelL / mo.moto).toFixed(1), price: mo.price } : null, hist };
 }
 function state(aptQ) {
