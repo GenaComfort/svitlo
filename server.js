@@ -68,7 +68,7 @@ function ingest(it, now) {
     db.dev[dev] = { ts, p: +it.power_kw || 0, v: arr(it.voltage), e: +it.total_kwh || 0, c: arr(it.current), pk: arr(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null };
     vwatch(dev, db.dev[dev].v, ts);
   } else if (dev.startsWith('apt:')) {
-    const a = dev.slice(4).trim(); if (!a) return;
+    const a = dev.slice(4).trim(); if (!a || a === DEMO_ID) return;
     const A = db.apts[a] || (db.apts[a] = { city0: 0, gen0: 0, c: 0, g: 0, d: {}, m: {} });
     const tot = +it.total_kwh, prev = A.last;
     let delta = 0; if (prev && Number.isFinite(tot) && tot >= prev.t) delta = tot - prev.t;
@@ -145,17 +145,19 @@ function sysData(now, mode, apts) {
 }
 function state(aptQ) {
   const now = Date.now(), td = dstr(now), yd = dstr(now - 864e5), tm = dstr(now + 864e5), mk = td.slice(0, 7), o = lp(now);
-  const apts = Object.keys(db.apts).sort(cmpA).map(a => {
-    const A = db.apts[a], fr = A.last && now - A.last.ts < STALE, d = A.d[td] || { c: 0, g: 0 }, y = A.d[yd] || { c: 0, g: 0 }, m = A.m[mk] || { c: 0, g: 0 };
+  const rowOf = (a, A) => {
+    const fr = A.last && now - A.last.ts < STALE, d = A.d[td] || { c: 0, g: 0 }, y = A.d[yd] || { c: 0, g: 0 }, m = A.m[mk] || { c: 0, g: 0 };
     return { a, cur: fr ? A.last.p : 0, tc: d.c, tg: d.g, today: d.c + d.g, yesterday: y.c + y.g, month: m.c + m.g, mc: m.c, mg: m.g, pk: A.pkd === td ? A.pkv || 0 : 0, city: A.city0 + A.c, gen: A.gen0 + A.g };
-  });
+  };
+  const apts = Object.keys(db.apts).sort(cmpA).map(a => rowOf(a, db.apts[a]));
+  const isDemo = DEMO_ON && aptQ === DEMO_ID && db.demoApt, aptsOut = isDemo ? apts.concat({ ...rowOf(DEMO_ID, db.demoApt), demo: true }) : apts;
   const sum = k => apts.reduce((s, x) => s + x[k], 0);
   const gd = db.dev.generator, gFresh = gd && now - gd.ts < STALE;
   const genKw = db.mode === 'gen' ? (gFresh && gd.p > 0 ? gd.p : sum('cur')) : 0;
   const house = { cur: sum('cur'), today: sum('today'), month: sum('month'), load: Math.min(100, Math.round(genKw / GEN_KW * 100)) };
   const src = db.mode === 'gen' ? db.dev.generator : db.dev.city;
   const events = db.events.slice(-3).reverse().map(e => ({ ts: e.ts, mode: e.mode, text: e.mode === 'city' ? 'Повернулося міське світло' : e.mode === 'gen' ? 'Увімкнувся генератор' : 'Зникло міське світло' }));
-  const A = db.apts[aptQ]; let history = [], week = [];
+  const A = isDemo ? db.demoApt : db.apts[aptQ]; let history = [], week = [];
   if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
   let gen = null; if (A) { let w = 0; for (let i = 0; i < 7; i++) w += (A.d[dstr(now - i * 864e5)] || { g: 0 }).g; gen = { d: (A.d[td] || { g: 0 }).g, w, m: (A.m[mk] || { g: 0 }).g, pm: (A.m[dstr(now - +o.day * 864e5).slice(0, 7)] || { g: 0 }).g }; }
@@ -176,18 +178,19 @@ function state(aptQ) {
   }
   const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final, idle: mo.idle, idleApt: mo.idleApt, otherAll: mo.otherAll, otherApt: mo.otherApt, kwh: mo.tot ? mo.tot.c : 0, avgKw: mo.avgKw || (mo.moto && mo.tot ? +(mo.tot.c / mo.moto).toFixed(2) : 0), lph: mo.lph || (mo.moto ? +(mo.fuelL / mo.moto).toFixed(2) : 0), lpk: mo.lpk || (mo.tot && mo.tot.c ? +(mo.fuelL / mo.tot.c).toFixed(3) : 0) } : null;
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, gen, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, gen, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
-  const { apts, ...month } = db.months[id], row = apts.find(x => x.a === apt);
+  if (apt === DEMO_ID && !DEMO_ON) return null;
+  const dm = apt === DEMO_ID, { apts, ...month } = db.months[id], row = dm ? demoRowFor(db.months[id]) : apts.find(x => x.a === apt);
   if (!row) return null;
   const ids = Object.keys(db.months).sort(), hist = [];
   let br = null;
-  for (const k of ids) { const d = db.months[k], x = d.apts.find(z => z.a === apt); if (!x) continue;
+  for (const k of ids) { const d = db.months[k], x = dm ? demoRowFor(d) : d.apts.find(z => z.a === apt); if (!x) continue;
     hist.push({ id: k, title: d.title, b: x.b, bal: !!d.bal });
     if (!d.bal) { const idle = x.m > 0 && x.f !== 'off' ? Math.min(x.m, d.idleApt || 0) : 0; br = { title: d.title, c: x.c, el: x.m - idle, idle, o: x.o, t: x.t }; } }
-  const lastFull = ids.filter(k => !db.months[k].bal).pop(), lx = lastFull && db.months[lastFull].apts.find(z => z.a === apt);
+  const lastFull = ids.filter(k => !db.months[k].bal).pop(), lx = lastFull && (dm ? demoRowFor(db.months[lastFull]) : db.months[lastFull].apts.find(z => z.a === apt));
   if (lx && lx.r != null && id === lastFull) hist.push({ id: 'end', title: 'після розрахунку', b: lx.r, bal: false, end: true });
   const lf = ids.filter(k => !db.months[k].bal).pop(), calc = lf ? (({ apts: _a, ...m }) => ({ ...m, kwh: m.tot ? m.tot.c : 0, avgKw: m.avgKw || (m.moto && m.tot ? +(m.tot.c / m.moto).toFixed(2) : 0), lph: m.lph || (m.moto ? +(m.fuelL / m.moto).toFixed(2) : 0), lpk: m.lpk || (m.tot && m.tot.c ? +(m.fuelL / m.tot.c).toFixed(3) : 0) }))(db.months[lf]) : null;
   return { month, row, apt, hist: hist.slice(-13), br, calc };
@@ -289,7 +292,7 @@ async function handle(req, res) {
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
   const isAdm = () => chkTok(ck.adm, 'adm') === '1';
   if (p === '/health') return send(res, 200, { ok: true, mode: db.mode });
-  if (p === '/api/apts' && M === 'GET') return send(res, 200, { apts: Object.keys(db.apts).sort(cmpA) });
+  if (p === '/api/apts' && M === 'GET') return send(res, 200, { apts: Object.keys(db.apts).sort(cmpA).concat(DEMO_ON ? [DEMO_ID] : []) });
   if (p === '/api/state' && M === 'GET') {
     const me = chkTok(ck.apt, 'apt'), adm = isAdm();
     if (!me && !adm) return send(res, 401, { error: 'login' });
@@ -425,6 +428,38 @@ async function autoSched() {
   touch(); save(); return db.auto;
 }
 
+// ---------- демо-квартира 0/0: симуляція, ніде не враховується ----------
+const DEMO_ID = '0/0', DEMO_ON = E.DEMO_APT !== '0';
+function dPow(ts) { const h = hnow(ts), b = 0.32 + 1.1 * Math.exp(-((h - 8) ** 2) / 3) + 2.4 * Math.exp(-((h - 19.5) ** 2) / 4) + 0.6 * Math.exp(-((h - 13) ** 2) / 5);
+  return Math.max(0.12, +(0.6 * b * (1 + 0.18 * Math.sin(ts / 37e3) + 0.1 * Math.sin(ts / 9e3 + 1) + 0.06 * Math.sin(ts / 2.3e3))).toFixed(3)); }
+function segMode(ts) { const sg = db.sched.days[dstr(ts)], h = hnow(ts); return sg && sg.some(q => q[0] <= h && h < q[1]) ? 'gen' : 'city'; }
+function demoIntegrate(A, from, to, now) {
+  for (let t = from; t < to; t += 30000) { const s = Math.min(30000, to - t), m = t + s / 2, p = dPow(m), e = p * s / 3.6e6, k = (now - m < 60000 && (db.mode === 'gen' || db.mode === 'city') ? db.mode : segMode(m)) === 'gen' ? 'g' : 'c', dk = dstr(m), mk = dk.slice(0, 7);
+    A[k] += e; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += e; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += e; A.last.t += e;
+    if (A.pkd !== dk) { A.pkd = dk; A.pkv = 0; } A.pkv = Math.max(A.pkv || 0, p); A.last.p = p; }
+  A.last.ts = to;
+}
+function demoSeed(now) {
+  const A = { city0: 5230, gen0: 1100, c: 0, g: 0, d: {}, m: {}, last: { ts: now, t: 6330, p: 0 } };
+  for (let i = 45; i >= 1; i--) { const k = dstr(now - i * 864e5), tot = 11 + 3 * (0.5 + 0.5 * Math.sin(i * 1.7)), g = tot * (0.18 + 0.12 * (0.5 + 0.5 * Math.sin(i * 2.9 + 1))), mk = k.slice(0, 7);
+    A.d[k] = { c: tot - g, g }; (A.m[mk] = A.m[mk] || { c: 0, g: 0 }); A.m[mk].c += tot - g; A.m[mk].g += g; A.c += tot - g; A.g += g; A.last.t += tot; }
+  db.demoApt = A; A.last.ts = mid(now); demoIntegrate(A, mid(now), now, now); touch();
+}
+function demoStep() {
+  if (!DEMO_ON) return; const now = Date.now(); if (!db.demoApt) return demoSeed(now);
+  const A = db.demoApt; demoIntegrate(A, Math.max(A.last.ts, now - 2 * 864e5), now, now);
+}
+function demoRowFor(d) {
+  if (d.bal) return { n: 0, a: DEMO_ID, f: '', s: 0, b: 9000, e: 0, c: 0, m: 0, o: 0, t: 0, r: 9000 };
+  const c = 410, m = Math.round(c * d.final + (d.idleApt || 0)), o = d.otherApt || 0, t = m + o;
+  return { n: 0, a: DEMO_ID, f: '', s: 0, b: 20000, e: c, c, m, o, t, r: 20000 - t };
+}
+function demoInit() {
+  if (!DEMO_ON) return;
+  if (!db.pins[DEMO_ID]) { const salt = crypto.randomBytes(8).toString('hex'); db.pins[DEMO_ID] = { salt, hash: pinHash(E.DEMO_PIN || '0000', salt) }; touch(); }
+  demoStep(); setInterval(demoStep, 5000);
+}
+
 // ---------- фонові задачі ----------
 function tick() {
   const now = Date.now(); setMode(evalMode(now), now);
@@ -456,4 +491,5 @@ function demo() {
   step(); setInterval(step, 20000);
 }
 if (DEMO) demo();
+demoInit();
 server.listen(PORT, () => console.log(`Світло запущено на порту ${PORT}${DEMO ? ' (DEMO)' : ''}; дані: ${DATA}`));

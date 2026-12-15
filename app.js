@@ -80,8 +80,8 @@ function home() {
   const dem = { cur: 4.2, today: 11.8, yesterday: 13.4, month: 212, mc: 131, mg: 81, pk: 8.4 }, a = demo ? Object.assign({}, a0, dem) : a0;
   const week = demo ? [9.2, 11.8, 10.4, 13.1, 12.0, 14.2, 11.8].map((v, i) => ({ d: '', v, g: i % 3 === 1 ? v * 0.4 : 0 })) : (s.week || []);
   const dim = (() => { const [y, mo] = s.now.date.split('-'); return new Date(+y, +mo, 0).getDate(); })();
-  const ms = s.apts.map(x => x.month).filter(x => x > 0), tot = demo ? 7800 : ms.reduce((q, x) => q + x, 0), houseAvg = demo ? 205 : (ms.length ? tot / ms.length : 0);
-  const rank = demo ? 14 : s.apts.filter(x => x.month > a.month).length + 1, cnt = demo ? 38 : ms.length || s.apts.length;
+  const hs = s.apts.filter(x => !x.demo), ms = hs.map(x => x.month).filter(x => x > 0), tot = demo ? 7800 : ms.reduce((q, x) => q + x, 0), houseAvg = demo ? 205 : (ms.length ? tot / ms.length : 0);
+  const rank = demo ? 14 : hs.filter(x => x.month > a.month).length + 1, cnt = demo ? 38 : ms.length || hs.length;
   const share = tot ? a.month / tot * 100 : 0, vs = houseAvg ? (a.month / houseAvg - 1) * 100 : 0, fc = s.now.dom ? a.month / s.now.dom * dim : 0;
   const avg = s.now.dom ? a.month / s.now.dom : 0;
   const mt = a.mc + a.mg, cp = mt ? Math.round(a.mc / mt * 100) : 0, tf = s.sys && s.sys.tariff, amp = a.cur * 1000 / (3 * 230), dd = a.today - a.yesterday, ddp = a.yesterday ? Math.round(dd / a.yesterday * 100) : 0;
@@ -110,7 +110,7 @@ ${cmpC}
 <section class="c"><div class="ch">${I('chart')}<span>Останні 7 днів</span>${dmb}<span class="cap" style="margin-left:auto">кВт·год</span></div><div class="wk">${week.map(w => `<div><b>${f1(w.v)}</b><span style="height:${Math.max(4, w.v / wmax * 70)}px"><i style="height:${w.v ? Math.round(w.g / w.v * 100) : 0}%"></i></span><em>${esc(w.d)}</em></div>`).join('')}</div><div class="cap" style="margin-top:8px"><i class="lg" style="background:var(--ok-dot)"></i>місто <i class="lg" style="background:var(--gen-dot);margin-left:10px"></i>генератор</div></section>`;
   const volt = s.voltage.length ? s.voltage : [null, null, null];
   const vl = s.voltSrc === 'gen' ? 'генератор' : 'місто';
-  return head('Моя квартира', sub()) + statusCard() + (demo ? '<div class="note" style="margin:10px 0">Датчики ще не підключені: на сторінці показано приклад даних.</div>' : '') +
+  return head('Моя квартира', sub()) + (a0.demo ? '<div class="note" style="margin:10px 0">Демо-акаунт 0/0: дані симулюються кожні 5 с і ніде не враховуються.</div>' : '') + statusCard() + (demo ? '<div class="note" style="margin:10px 0">Датчики ще не підключені: на сторінці показано приклад даних.</div>' : '') +
     `<a class="c cur" href="#all"><div class="ch">${I('bolt')}<span>Поточне споживання</span></div><div class="big">${f1(a.cur)} <u>кВт</u></div><span class="pill">${chip}</span>${chev}</a>
 <div class="two"><a class="c mini" href="#stats" data-a="per" data-v="day"><div class="ch">${I('cal', 17)}<span class="cap" style="font-size:12.5px">За сьогодні</span></div><div class="n">${fk(a.today)} <u>кВт</u></div><div class="cap">учора ${fk(a.yesterday)}</div>${chev}</a><a class="c mini" href="#stats" data-a="per" data-v="month"><div class="ch">${I('cal', 17)}<span class="cap" style="font-size:12.5px">Цього місяця</span></div><div class="n">${fk(a.month)} <u>кВт</u></div><div class="cap">з 1 ${esc(s.now.monthGen)} · ≈ ${nf(avg)} на день</div>${chev}</a></div>
 ${extra}
@@ -122,9 +122,9 @@ function all() {
   const s = S.st; if (!s) return loading();
   const h = s.house, rows = s.apts.slice().sort((p, q) => (q.a === S.apt) - (p.a === S.apt)).map(x => { const own = x.a === S.apt;
     return `<div class="c rw${own ? ' own' : ''}"><div><b>Кв. ${esc(x.a)}${own ? '<em>ви</em>' : ''}</b><div class="cap">сьогодні ${fk(x.today)} · цей місяць ${nf(x.month)}</div></div><div class="r"><div class="cap">поточне</div><b>${f1(x.cur)} кВт</b></div></div>`; }).join('');
-  const act = s.apts.filter(x => x.month > 0), mk5 = (t, ic, l) => `<section class="c"><div class="ch">${I(ic)}<span>${t}</span></div>${l.map((x, i) => `<div class="row${x.a === S.apt ? ' me' : ''}"><span class="rl"><i class="no">${i + 1}</i>Кв. ${esc(x.a)}${x.a === S.apt ? ' <em class="you">ви</em>' : ''}</span><b>${nf(x.month)} кВт·год</b></div>`).join('')}</section>`;
+  const act = s.apts.filter(x => x.month > 0 && !x.demo), mk5 = (t, ic, l) => `<section class="c"><div class="ch">${I(ic)}<span>${t}</span></div>${l.map((x, i) => `<div class="row${x.a === S.apt ? ' me' : ''}"><span class="rl"><i class="no">${i + 1}</i>Кв. ${esc(x.a)}${x.a === S.apt ? ' <em class="you">ви</em>' : ''}</span><b>${nf(x.month)} кВт·год</b></div>`).join('')}</section>`;
   const rating = act.length >= 6 ? mk5('Топ-5 споживачів місяця', 'bolt', act.slice().sort((p, q) => q.month - p.month).slice(0, 5)) + mk5('Топ-5 найекономніших', 'drop', act.slice().sort((p, q) => p.month - q.month).slice(0, 5)) : '<div class="note">Рейтинг з’явиться, коли датчики квартир передаватимуть дані.</div>';
-  return head('Усі квартири', `${s.apts.length} квартир · кВт`) + statusCard() + rating +
+  return head('Усі квартири', `${s.apts.filter(x => !x.demo).length} квартир · кВт`) + statusCard() + rating +
     `<section class="c cur"><div class="ch">${I('users')}<span>Увесь будинок</span></div><div class="tri"><div><div class="cap">Поточне</div><b>${f1(h.cur)} <u>кВт</u></b></div><div><div class="cap">За сьогодні</div><b>${nf(h.today)} <u>кВт</u></b></div><div><div class="cap">Цього місяця</div><b>${nf(h.month)} <u>кВт</u></b></div></div><div class="ld"><div class="top"><span class="cap">Завантаження генератора · ${nf(s.genNom || 260)} кВт</span><b>${h.load}%</b></div><div class="bar"><i style="width:${h.load}%"></i></div></div></section>${rows || '<div class="note">Квартир ще немає.</div>'}`;
 }
 
@@ -275,7 +275,9 @@ function render() {
   tick(); if (dlg.open) openDlg();
 }
 function softRender() { const t = document.activeElement && document.activeElement.tagName; if (t === 'INPUT' || t === 'SELECT') return; render(); }
+let lastLoad = 0;
 async function load() {
+  lastLoad = Date.now();
   try {
     const r = await fetch('/api/state' + (S.apt ? '?apt=' + encodeURIComponent(S.apt) : ''), { cache: 'no-store' });
     if (r.status === 401) {
@@ -327,4 +329,5 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 function route() { const h = location.hash.slice(1); S.view = TN[h] ? h : 'home'; if (S.view === 'fin') S.finS = 'idle'; render(); window.scrollTo(0, 0); }
 window.addEventListener('hashchange', route);
-route(); load(); setInterval(load, 15000);
+route(); load();
+setInterval(() => { if (S.apt === '0/0' ? Date.now() - lastLoad >= 4500 : Date.now() - lastLoad >= 14500) load(); }, 1000);
