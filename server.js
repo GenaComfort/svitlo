@@ -11,6 +11,7 @@ const PUB = fs.existsSync(path.join(__dirname, 'public', 'index.html')) ? path.j
 const PUB_OK = new Set(['index.html','admin.html','app.js','admin.js','style.css']);
 const RU = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const UKN = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
+const CITY_T = +E.CITY_TARIFF || 4.32;
 const UKG = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня'];
 
 // ---------- сховище (JSON-файл, атомарний запис) ----------
@@ -148,7 +149,7 @@ function state(aptQ) {
   const now = Date.now(), td = dstr(now), yd = dstr(now - 864e5), tm = dstr(now + 864e5), mk = td.slice(0, 7), o = lp(now);
   const apts = Object.keys(db.apts).sort(cmpA).map(a => {
     const A = db.apts[a], fr = A.last && now - A.last.ts < STALE, d = A.d[td] || { c: 0, g: 0 }, y = A.d[yd] || { c: 0, g: 0 }, m = A.m[mk] || { c: 0, g: 0 };
-    return { a, cur: fr ? A.last.p : 0, today: d.c + d.g, yesterday: y.c + y.g, month: m.c + m.g, mc: m.c, mg: m.g, pk: A.pkd === td ? A.pkv || 0 : 0, city: A.city0 + A.c, gen: A.gen0 + A.g };
+    return { a, cur: fr ? A.last.p : 0, tc: d.c, tg: d.g, today: d.c + d.g, yesterday: y.c + y.g, month: m.c + m.g, mc: m.c, mg: m.g, pk: A.pkd === td ? A.pkv || 0 : 0, city: A.city0 + A.c, gen: A.gen0 + A.g };
   });
   const sum = k => apts.reduce((s, x) => s + x[k], 0);
   const gd = db.dev.generator, gFresh = gd && now - gd.ts < STALE;
@@ -174,7 +175,7 @@ function state(aptQ) {
   }
   const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final } : null;
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, apts, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
