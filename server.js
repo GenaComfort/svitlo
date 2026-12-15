@@ -36,11 +36,16 @@ function evalMode(now) {
   const f = d => d && now - d.ts < STALE, c = db.dev.city, g = db.dev.generator;
   const cityOk = f(c) && c.v.length > 0 && Math.min(...c.v) >= MIN_V;
   const genOn = f(g) && ((g.v.length && Math.max(...g.v) >= MIN_V) || g.p > 0.3);
-  return cityOk ? 'city' : genOn ? 'gen' : (f(c) || f(g)) ? 'off' : 'unknown';
+  // немає окремого датчика генератора: міста нема (датчик мовчить), а квартири передають дані -> працює генератор
+  const aptOn = c && !f(c) && Object.values(db.apts).some(A => A.last && now - A.last.ts < STALE);
+  return cityOk ? 'city' : genOn || aptOn ? 'gen' : (f(c) || f(g)) ? 'off' : 'unknown';
 }
 function setMode(m, now) {
   if (m === db.mode) return;
+  // зв'язок з роутером зникає на ~1,5 хв після відключення міста: початок генератора ставимо за останнім пакетом датчика міста
+  const cd = db.dev.city; if (m === 'gen' && db.mode !== 'gen' && cd && now - cd.ts >= STALE && cd.ts > (db.modeSince || 0) - 36e5) now = Math.min(now, cd.ts + 30000);
   const last = db.periods[db.periods.length - 1];
+  if (last && last.src === 'city' && last.e != null && last.e > now) last.e = now;
   if (last && last.e == null) last.e = now;
   if (m === 'city' || m === 'gen') db.periods.push({ s: now, e: null, src: m });
   if (m !== 'unknown' && db.mode !== 'unknown') { db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift(); }
