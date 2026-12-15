@@ -116,7 +116,7 @@ ${cmpC}
 ${extra}
 <section class="c"><div class="ch">${I('meter')}<span>Покази лічильника</span></div><div class="rd"><i class="dt" style="background:var(--ok-dot)"></i><div><b>Місто</b><div class="cap">за весь час</div></div><strong>${nf(a.city)} <u>кВт</u></strong></div><div class="rd"><i class="dt" style="background:var(--gen-dot)"></i><div><b>Генератор</b><div class="cap">за весь час</div></div><strong>${nf(a.gen)} <u>кВт</u></strong></div></section>
 <section class="c"><div class="ch">${I('bolt')}<span>Напруга · ${vl}</span></div><div class="vt">${volt.map((x, i) => `<div><span class="ph">Фаза ${'ABC'[i]}</span><b>${x == null ? '—' : nf(x) + ' <u>В</u>'}</b></div>`).join('')}</div></section>
-<section class="c"><div class="ch">${I('chart')}<span>Історія по місяцях</span><span class="cap">кВт</span></div>${s.history.length ? s.history.map(r => `<div class="rd"><b>${esc(r.m)}</b><div class="hs"><span><i class="dt" style="background:var(--gen-dot)"></i>генератор <b>${nf(r.gen)}</b></span><span><i class="dt" style="background:var(--ok-dot)"></i>місто <b>${nf(r.city)}</b></span></div></div>`).join('') : '<div class="cap" style="padding:8px 0">Історія з’явиться, коли мине перший повний місяць.</div>'}</section>`;
+<section class="c"><div class="ch">${I('chart')}<span>Історія по місяцях</span><span class="cap">кВт</span></div>${s.history.length ? s.history.map(r => `<div class="rd"><b>${esc(r.m)}</b><div class="hs"><span><i class="dt" style="background:var(--gen-dot)"></i>генератор <b>${nf(r.gen)}</b></span><span><i class="dt" style="background:var(--ok-dot)"></i>місто <b>${nf(r.city)}</b></span></div></div>`).join('') : '<div class="cap" style="padding:8px 0">Історія з’явиться, коли мине перший повний місяць.</div>'}</section>` + pushCard();
 }
 function all() {
   const s = S.st; if (!s) return loading();
@@ -311,9 +311,41 @@ async function pinGo() {
   try { const r = await fetch('/api/apt-login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ apt: S.apt, pin: el.value }) }); S.pinErr = r.ok ? 0 : 1; } catch (e) { S.pinErr = 1; }
   S.finS = S.pinErr ? 'login' : 'idle'; render();
 }
+// ---------- сповіщення (Web Push) ----------
+const PS = { sub: null, msg: '', busy: false };
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64u2u8 = s => { const p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+async function pushInit() {
+  if (!('serviceWorker' in navigator)) return;
+  try { const reg = await navigator.serviceWorker.register('/sw.js'); if (pushOk()) PS.sub = await reg.pushManager.getSubscription(); } catch (_) {}
+  render();
+}
+function pushCard() {
+  let body;
+  if (!pushOk()) body = isIos && !standalone() ? '<p class="cap">Щоб отримувати сповіщення на iPhone, додайте сайт на екран «Додому»: кнопка «Поділитися» → «На екран “Додому”», потім відкрийте «Світло» з іконки й увімкніть сповіщення тут.</p>' : '<p class="cap">Цей браузер не підтримує сповіщення.</p>';
+  else if (PS.sub) body = '<p class="cap">Сповіщення увімкнено на цьому пристрої.</p><div class="btns"><button class="btn" data-a="ptest">Надіслати тестове</button> <button class="btn alt" data-a="poff">Вимкнути</button></div>';
+  else body = '<p class="cap">Отримуйте повідомлення, коли зникає чи з’являється світло.</p><div class="btns"><button class="btn" data-a="pon">Увімкнути сповіщення</button></div>';
+  return `<section class="c"><div class="ch">${I('bolt')}<span>Сповіщення</span></div>${body}${PS.msg ? '<p class="cap" style="margin-top:8px">' + esc(PS.msg) + '</p>' : ''}</section>`;
+}
+async function pushOn() {
+  PS.msg = ''; try {
+    const perm = await Notification.requestPermission(); if (perm !== 'granted') { PS.msg = 'Дозвіл на сповіщення не надано. Його можна змінити в налаштуваннях браузера.'; return render(); }
+    const reg = await navigator.serviceWorker.ready, key = (await (await fetch('/api/push/key')).json()).key;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u2u8(key) });
+    const r = await fetch('/api/push/sub', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub: sub.toJSON(), apt: S.apt }) });
+    if (!r.ok) throw new Error('save'); PS.sub = sub; PS.msg = 'Готово. Натисніть «Надіслати тестове».';
+  } catch (e) { PS.msg = 'Не вдалося увімкнути сповіщення: ' + (e && e.message || e); }
+  render();
+}
+async function pushOff() { try { if (PS.sub) { await fetch('/api/push/unsub', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint }) }); await PS.sub.unsubscribe(); } } catch (_) {} PS.sub = null; PS.msg = 'Сповіщення вимкнено.'; render(); }
+async function pushTest() { PS.msg = 'Надсилаю…'; render(); try { const r = await (await fetch('/api/push/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint }) })).json(); PS.msg = r.ok ? 'Надіслано. Сповіщення має з’явитися за кілька секунд.' : 'Не вдалося надіслати: ' + (r.r && r.r[0] || r.error || ''); } catch (e) { PS.msg = 'Помилка мережі.'; } render(); }
+
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
-  if (a === 'per') { S.per = v; if (S.view === 'stats') render(); }
+  if (a === 'pon') pushOn(); else if (a === 'poff') pushOff(); else if (a === 'ptest') pushTest();
+  else if (a === 'per') { S.per = v; if (S.view === 'stats') render(); }
   else if (a === 'cp') { S.cp = v; render(); }
   else if (a === 'dlg') openDlg();
   else if (a === 'x') dlg.close();
@@ -329,5 +361,5 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 function route() { const h = location.hash.slice(1); S.view = TN[h] ? h : 'home'; if (S.view === 'fin') S.finS = 'idle'; render(); window.scrollTo(0, 0); }
 window.addEventListener('hashchange', route);
-route(); load();
+route(); load(); pushInit();
 setInterval(() => { if (S.apt === '0/0' ? Date.now() - lastLoad >= 4500 : Date.now() - lastLoad >= 14500) load(); }, 1000);

@@ -8,7 +8,7 @@ const SECRET = E.SECRET || crypto.randomBytes(32).toString('hex');
 const ADMIN_PW = E.ADMIN_PASSWORD || '', INGEST_KEY = E.INGEST_KEY || '';
 const INPUT_A = +E.INPUT_A || 63, GEN_KW = +E.GEN_KW || 260, MIN_V = +E.CITY_MIN_V || 150, STALE = (+E.STALE_MIN || 3) * 60000, DEMO = E.DEMO === '1';
 const PUB = fs.existsSync(path.join(__dirname, 'public', 'index.html')) ? path.join(__dirname, 'public') : __dirname; // запасной вариант: файлы лежат в корне
-const PUB_OK = new Set(['index.html','admin.html','app.js','admin.js','style.css']);
+const PUB_OK = new Set(['index.html','admin.html','app.js','admin.js','style.css','manifest.webmanifest','sw.js','icon-192.png','icon-512.png','apple-touch-icon.png']);
 const RU = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const UKN = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
 const CITY_T = +E.CITY_TARIFF || 4.32;
@@ -49,6 +49,7 @@ function setMode(m, now) {
   if (last && last.e == null) last.e = now;
   if (m === 'city' || m === 'gen') db.periods.push({ s: now, e: null, src: m });
   if (m !== 'unknown' && db.mode !== 'unknown') { db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift(); }
+  if ((m === 'city' || m === 'gen') && db.mode !== 'unknown' && db.mode !== m && Object.keys(db.subs || {}).length) pushTo(() => true, m === 'gen' ? { title: 'Світла міста немає', body: 'Працює генератор', tag: 'mode' } : { title: 'Світло з’явилося', body: 'Живлення від міської мережі', tag: 'mode' }).catch(() => {});
   db.mode = m; db.modeSince = now; touch();
 }
 
@@ -276,7 +277,7 @@ const limited = ip => { const n = Date.now(), a = (tries.get(ip) || []).filter(t
 const pinHash = (p, s) => crypto.scryptSync(String(p), s, 32).toString('hex');
 
 // ---------- HTTP ----------
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 function send(res, code, obj, headers) { res.writeHead(code, Object.assign({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, headers || {})); res.end(JSON.stringify(obj)); }
 function body(req, max) {
   return new Promise((ok, no) => { const ch = []; let n = 0; req.on('data', d => { n += d.length; if (n > max) { no(Object.assign(new Error('Файл завеликий'), { status: 413 })); req.destroy(); } else ch.push(d); }); req.on('end', () => ok(Buffer.concat(ch))); req.on('error', no); });
@@ -292,11 +293,51 @@ function serve(res, p) {
   if (PUB === __dirname && !PUB_OK.has(path.basename(fp))) { res.writeHead(404); return res.end('Not found'); }
   fs.readFile(fp, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'content-type': TYPES[path.extname(fp)] || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); res.end(d); });
 }
+// ---------- Web Push (VAPID + шифрування aes128gcm, без залежностей) ----------
+db.subs = db.subs || {};
+function vapid() {
+  if (!db.vapid) { const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }), j = publicKey.export({ format: 'jwk' });
+    db.vapid = { priv: privateKey.export({ type: 'pkcs8', format: 'pem' }), pub: Buffer.concat([Buffer.from([4]), Buffer.from(j.x, 'base64url'), Buffer.from(j.y, 'base64url')]).toString('base64url') }; touch(); save(); }
+  return db.vapid;
+}
+const hk = (salt, ikm, info, n) => Buffer.from(crypto.hkdfSync('sha256', ikm, salt, info, n));
+function pushEncrypt(payload, p256dh, authS) {
+  const ua = Buffer.from(p256dh, 'base64url'), au = Buffer.from(authS, 'base64url'), e = crypto.createECDH('prime256v1'); e.generateKeys();
+  const as = e.getPublicKey(), secret = e.computeSecret(ua), salt = crypto.randomBytes(16);
+  const ikm = hk(au, secret, Buffer.concat([Buffer.from('WebPush: info\0'), ua, as]), 32);
+  const cek = hk(salt, ikm, Buffer.from('Content-Encoding: aes128gcm\0'), 16), nonce = hk(salt, ikm, Buffer.from('Content-Encoding: nonce\0'), 12);
+  const c = crypto.createCipheriv('aes-128-gcm', cek, nonce), ct = Buffer.concat([c.update(Buffer.concat([Buffer.from(payload), Buffer.from([2])])), c.final(), c.getAuthTag()]);
+  const rs = Buffer.alloc(4); rs.writeUInt32BE(4096);
+  return Buffer.concat([salt, rs, Buffer.from([as.length]), as, ct]);
+}
+function vapidAuth(endpoint) {
+  const v = vapid(), b = o => Buffer.from(JSON.stringify(o)).toString('base64url'), data = b({ typ: 'JWT', alg: 'ES256' }) + '.' + b({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'mailto:' + (E.PUSH_CONTACT || 'admin@example.com') });
+  const sg = crypto.sign('sha256', Buffer.from(data), { key: crypto.createPrivateKey(v.priv), dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  return `vapid t=${data}.${sg}, k=${v.pub}`;
+}
+async function pushOne(s, msg) {
+  try {
+    const r = await fetch(s.ep, { method: 'POST', headers: { Authorization: vapidAuth(s.ep), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: String(msg.ttl || 3600), Urgency: 'high' }, body: pushEncrypt(JSON.stringify({ title: msg.title, body: msg.body, tag: msg.tag, url: msg.url }), s.p256dh, s.auth) });
+    if (r.status === 404 || r.status === 410) { delete db.subs[s.ep]; touch(); return 'gone'; }
+    return r.ok ? 'ok' : 'err ' + r.status + ' ' + (await r.text()).slice(0, 120);
+  } catch (e) { return 'err ' + e.message; }
+}
+async function pushTo(pred, msg) { const res = []; for (const s of Object.values(db.subs).filter(pred)) res.push(await pushOne(s, msg)); return res; }
+
 async function handle(req, res) {
   const u = new URL(req.url, 'http://x'), p = u.pathname, M = req.method, ck = cookies(req);
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
   const isAdm = () => chkTok(ck.adm, 'adm') === '1';
   if (p === '/health') return send(res, 200, { ok: true, mode: db.mode });
+  if (p === '/api/push/key' && M === 'GET') return send(res, 200, { key: vapid().pub });
+  if (p.startsWith('/api/push/') && M === 'POST') {
+    const me = chkTok(ck.apt, 'apt'); if (!me && !isAdm()) return send(res, 401, { error: 'login' });
+    const b = await json(req);
+    if (p === '/api/push/sub') { const s = b.sub || {}, k = s.keys || {}; if (!/^https:\/\//.test(s.endpoint || '') || !k.p256dh || !k.auth) return send(res, 400, { error: 'bad sub' });
+      db.subs[s.endpoint] = { ep: s.endpoint, p256dh: k.p256dh, auth: k.auth, apt: me || String(b.apt || ''), ts: Date.now() }; touch(); save(); return send(res, 200, { ok: true }); }
+    if (p === '/api/push/unsub') { delete db.subs[b.endpoint]; touch(); save(); return send(res, 200, { ok: true }); }
+    if (p === '/api/push/test') { const r = await pushTo(s => s.ep === b.endpoint && (!me || s.apt === me), { title: 'Світло · тест', body: 'Сповіщення працюють ✅', tag: 'test', ttl: 300 }); return send(res, 200, { ok: r[0] === 'ok', r }); }
+  }
   if (p === '/api/apts' && M === 'GET') return send(res, 200, { apts: Object.keys(db.apts).sort(cmpA).concat(DEMO_ON ? [DEMO_ID] : []) });
   if (p === '/api/state' && M === 'GET') {
     const me = chkTok(ck.apt, 'apt'), adm = isAdm();
