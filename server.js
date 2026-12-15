@@ -129,20 +129,18 @@ function sysData(now, mode, apts) {
   const mN = mid(now), dpw = h => 17 + 9 * Math.sin((h - 9) / 24 * 6.283), cmp = { t: [], y: [] }, wk = [], mon = [];
   if (!hDemo) {
     for (const h of db.hist) { if (h.t >= mN) cmp.t.push([+((h.t - mN) / 36e5).toFixed(2), h.p]); else if (h.t >= mN - 864e5) cmp.y.push([+((h.t - mN + 864e5) / 36e5).toFixed(2), h.p]); }
-    const hm = new Map(db.histH.map(x => [x.t, x.p])), hb = Math.floor(now / 36e5) * 36e5;
-    for (let i = 167; i >= 0; i--) { const v = hm.get(hb - i * 36e5); wk.push(v == null ? null : v); }
-    const dm = {}; for (const x of db.histH) { const k = dstr(x.t); (dm[k] = dm[k] || []).push(x.p); }
+        const dm = {}; for (const x of db.histH) { const k = dstr(x.t); (dm[k] = dm[k] || []).push(x.p); }
     for (let i = 29; i >= 0; i--) { const k = dstr(now - i * 864e5), a = dm[k]; mon.push({ d: k.slice(8) + '.' + k.slice(5, 7), p: a ? +(a.reduce((q, z) => q + z, 0) / a.length).toFixed(1) : null }); }
   } else {
     const hh = hnow(now); for (let h = 0; h <= hh; h += 0.25) cmp.t.push([+h.toFixed(2), +(dpw(h) + 2 * Math.sin(h * 3)).toFixed(1)]); for (let h = 0; h <= 24; h += 0.25) cmp.y.push([+h.toFixed(2), +(dpw(h) * 1.08 + 2 * Math.sin(h * 2.3)).toFixed(1)]);
-    for (let i = 167; i >= 0; i--) wk.push(+(dpw((24 - i % 24) % 24) + 2 * Math.sin(i / 5) + (Math.floor(i / 24) % 3)).toFixed(1));
-    for (let i = 29; i >= 0; i--) { const k = dstr(now - i * 864e5); mon.push({ d: k.slice(8) + '.' + k.slice(5, 7), p: +(16 + 4 * Math.sin(i / 3) + (i % 7 === 0 ? 3 : 0)).toFixed(1) }); }
+    for (let i = 29; i >= 0; i--) { const k = dstr(now - i * 864e5); mon.push({ d: k.slice(8) + '.' + k.slice(5, 7), p: +(15 + 4 * Math.sin(i / 3) + 4 * Math.sin(i * 1.7) + (i % 7 === 0 ? 3 : 0)).toFixed(1) }); }
   }
+  const wkd = mon.slice(-7).map((m, i) => ({ d: WD[new Date(mid(now - (6 - i) * 864e5) + 12 * 36e5).getUTCDay()], p: m.p }));
   const vlog = db.vlog.slice(-15).reverse().map(e => ({ s: e.s, e: e.e, k: e.k, ph: e.ph, v: e.v, src: e.src })), vDemo = !vlog.length;
   if (vDemo) [[3.2, 0.1, 'sag', 'B', 198], [9.5, 0.05, 'swell', 'A', 257], [27, 0.3, 'sag', 'C', 187]].forEach(([ago, dur, k, ph, v]) => vlog.push({ s: now - ago * 36e5, e: now - (ago - dur) * 36e5, k, ph, v, src: 'city' }));
   const gDays = []; for (let i = 6; i >= 0; i--) { const a = mid(now - i * 864e5), b = Math.min(a + 864e5, now); gDays.push({ d: WD[new Date(a + 12 * 36e5).getUTCDay()], min: b > a ? hoursIn(a, b).gen : 0 }); }
   const ghDemo = !db.periods.length, mAll = Object.values(db.months).filter(m => !m.bal), gh = { demo: ghDemo, days: ghDemo ? [150, 60, 210, 0, 95, 180, 75].map((min, i) => ({ d: gDays[i].d, min })) : gDays, last: mAll.length ? { title: mAll[mAll.length - 1].title, v: mAll[mAll.length - 1].moto } : null, all: mAll.reduce((q, m) => q + (m.moto || 0), 0) };
-  return { cmp, wk, mo: mon, vlog, vDemo, gh, demo: !real, enDemo, hDemo, src: act, p, capKw, loadPct: act === 'gen' ? Math.min(100, Math.round(p / capKw * 100)) : 0, phases: v.map((x, i) => { const sa = c.reduce((q, z) => q + z, 0), sk = pk.reduce((q, z) => q + z, 0); return { v: x, a: c[i] || 0, kw: pk[i] || 0, pct: sa ? Math.round((c[i] || 0) / sa * 100) : 0, kpct: sk ? Math.round((pk[i] || 0) / sk * 100) : 0 }; }), freq: f, pf, inputA: INPUT_A, en,
+  return { cmp, wk: wkd, mo: mon, vlog, vDemo, gh, demo: !real, enDemo, hDemo, src: act, p, capKw, loadPct: act === 'gen' ? Math.min(100, Math.round(p / capKw * 100)) : 0, phases: v.map((x, i) => { const sa = c.reduce((q, z) => q + z, 0), sk = pk.reduce((q, z) => q + z, 0); return { v: x, a: c[i] || 0, kw: pk[i] || 0, pct: sa ? Math.round((c[i] || 0) / sa * 100) : 0, kpct: sk ? Math.round((pk[i] || 0) / sk * 100) : 0 }; }), freq: f, pf, inputA: INPUT_A, en,
     tariff: mo ? mo.final : null, fuel: mo && mo.moto > 0 ? { lph: +(mo.fuelL / mo.moto).toFixed(1), price: mo.price } : null, hist };
 }
 function state(aptQ) {

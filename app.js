@@ -141,28 +141,31 @@ ${[['Середній струм на фазу', f1(tot / 3) + ' А'], ['Час�
   const segC = `<div class="seg" style="margin:8px 0 4px">${[['day', 'Доба'], ['cmp', 'Вчора'], ['week', 'Тиждень'], ['month', 'Місяць']].map(([k, l]) => `<button class="${k === cpS ? 'on' : ''}" data-a="cp" data-v="${k}">${l}</button>`).join('')}</div>`;
   const stat3 = pv => `<div class="tri"><div><div class="cap">Максимум</div><b>${f1(pv.length ? Math.max(...pv) : 0)} <u>кВт</u></b></div><div><div class="cap">Середнє</div><b>${f1(pv.length ? pv.reduce((q, x) => q + x, 0) / pv.length : 0)} <u>кВт</u></b></div><div><div class="cap">Мінімум</div><b>${f1(pv.length ? Math.min(...pv) : 0)} <u>кВт</u></b></div></div>`;
   const axis = (labs) => labs.map(([x, t, an]) => `<text x="${x}" y="115" font-size="8.5" fill="var(--mu)" text-anchor="${an || 'middle'}">${t}</text>`).join('');
+  const nice = v => [5, 10, 20, 30, 40, 60, 80, 100, 150, 200, 300, 500].find(x => x >= v) || Math.ceil(v / 100) * 100;
+  const grid = mx => [0.5, 1].map(f => `<path d="M10 ${(100 - f * 90).toFixed(1)}H310" stroke="var(--line)" stroke-dasharray="2 3"/><text x="10" y="${(98 - f * 90).toFixed(1)}" font-size="8.5" fill="var(--mu)" stroke="var(--card)" stroke-width="3" paint-order="stroke">${Math.round(mx * f)} кВт</text>`).join('') + '<path d="M10 100H310" stroke="var(--line)"/>';
   let svg = '', body = '', leg = '<i class="lg" style="background:var(--ok-dot)"></i>місто <i class="lg" style="background:var(--gen-dot);margin-left:10px"></i>генератор';
+  const bars = (arr, lab, valLab) => { const vals = arr.filter(x => x.p != null).map(x => x.p), mx = nice(Math.max(1, ...vals) * 1.15), bw = 300 / arr.length; return grid(mx) + arr.map((m, i) => { if (m.p == null) return ''; const h = m.p / mx * 90, x = 10 + i * bw; return `<rect x="${(x + bw * 0.15).toFixed(1)}" y="${(100 - h).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--ok-dot)" opacity=".8"/>${valLab ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(97 - h).toFixed(1)}" font-size="8.5" font-weight="700" fill="var(--tx)" text-anchor="middle">${Math.round(m.p)}</text>` : ''}${lab(m, i, x + bw / 2)}`; }).join(''); };
   if (cpS === 'day') {
-    const H = y.hist, t0 = now - 864e5, mx = Math.max(1, ...H.map(h => h.p)) * 1.1, X = t => 10 + (t - t0) / 864e5 * 300, Y = p => 100 - p / mx * 90;
+    const H = y.hist, t0 = now - 864e5, mx = nice(Math.max(1, ...H.map(h => h.p))), X = t => 10 + (t - t0) / 864e5 * 300, Y = p => 100 - p / mx * 90;
     let bands = '', line = '';
     H.forEach((h, i) => { const n = H[i + 1], x1 = X(h.t), x2 = n ? X(n.t) : X(now); bands += `<rect x="${x1.toFixed(1)}" y="8" width="${Math.max(0, x2 - x1 + 0.6).toFixed(1)}" height="92" fill="${h.m === 'gen' ? 'var(--gen-dot)' : 'var(--ok-dot)'}" opacity=".18"/>`; line += (i ? 'L' : 'M') + x1.toFixed(1) + ' ' + Y(h.p).toFixed(1); });
-    svg = bands + `<path d="${line}" fill="none" stroke="var(--tx)" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 100H310" stroke="var(--line)"/>` + axis([0, 6, 12, 18, 24].map((h, i) => [10 + i * 75, i === 4 ? 'зараз' : '−' + (24 - h) + ' г', i === 0 ? 'start' : i === 4 ? 'end' : 'middle']));
-    body = stat3(H.map(h => h.p));
+    svg = bands + grid(mx) + `<path d="${line}" fill="none" stroke="var(--tx)" stroke-width="1.6" stroke-linejoin="round"/>` + axis([0, 6, 12, 18, 24].map((h, i) => [10 + i * 75, i === 4 ? 'зараз' : '−' + (24 - h) + ' г', i === 0 ? 'start' : i === 4 ? 'end' : 'middle']));
+    body = stat3(H.map(h => h.p)); leg += ' · лінія — потужність, кВт';
   } else if (cpS === 'cmp') {
-    const T = y.cmp.t, Yd = y.cmp.y, mx = Math.max(1, ...T.map(p => p[1]), ...Yd.map(p => p[1])) * 1.1, X = h => 10 + h / 24 * 300, Yy = p => 100 - p / mx * 90, path = L => L.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Yy(p[1]).toFixed(1)).join('');
-    svg = `<path d="M10 100H310" stroke="var(--line)"/><path d="${path(Yd)}" fill="none" stroke="var(--mu)" stroke-width="1.4" stroke-dasharray="4 3" stroke-linejoin="round"/><path d="${path(T)}" fill="none" stroke="var(--tx)" stroke-width="1.8" stroke-linejoin="round"/>` + axis([0, 6, 12, 18, 24].map((h, i) => [10 + i * 75, h + ':00', i === 0 ? 'start' : i === 4 ? 'end' : 'middle']));
+    const T = y.cmp.t, Yd = y.cmp.y, mx = nice(Math.max(1, ...T.map(p => p[1]), ...Yd.map(p => p[1]))), X = h => 10 + h / 24 * 300, Yy = p => 100 - p / mx * 90, path = L => L.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Yy(p[1]).toFixed(1)).join('');
+    const last = T.length ? T[T.length - 1] : null;
+    svg = grid(mx) + `<path d="${path(Yd)}" fill="none" stroke="var(--mu)" stroke-width="1.6" stroke-dasharray="4 3" stroke-linejoin="round"/><path d="${path(T)}" fill="none" stroke="var(--tx)" stroke-width="2.2" stroke-linejoin="round"/>${last ? `<circle cx="${X(last[0]).toFixed(1)}" cy="${Yy(last[1]).toFixed(1)}" r="3.5" fill="var(--tx)"/>` : ''}` + axis([0, 6, 12, 18, 24].map((h, i) => [10 + i * 75, h + ':00', i === 0 ? 'start' : i === 4 ? 'end' : 'middle']));
     const hc = T.length ? T[T.length - 1][0] : 0, avT = T.length ? T.reduce((q, p) => q + p[1], 0) / T.length : 0, yy = Yd.filter(p => p[0] <= hc), avY = yy.length ? yy.reduce((q, p) => q + p[1], 0) / yy.length : 0;
     body = `<div class="tri"><div><div class="cap">Сьогодні, середнє</div><b>${f1(avT)} <u>кВт</u></b></div><div><div class="cap">Вчора до цієї години</div><b>${f1(avY)} <u>кВт</u></b></div><div><div class="cap">Різниця</div><b>${avY ? dl(avT, avY) : '—'}</b></div></div>`;
-    leg = '<i class="lg" style="background:var(--tx)"></i>сьогодні <i class="lg" style="background:var(--mu);margin-left:10px"></i>вчора';
+    leg = '<i class="lg" style="background:var(--tx)"></i>сьогодні (суцільна) <i class="lg" style="background:var(--mu);margin-left:10px"></i>вчора (пунктир), кВт';
   } else if (cpS === 'week') {
-    const W = y.wk, vals = W.filter(v => v != null), mx = Math.max(1, ...vals) * 1.1, X = i => 10 + i / 167 * 300, Yy = p => 100 - p / mx * 90; let path = '', pen = false;
-    W.forEach((v, i) => { if (v == null) { pen = false; return; } path += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Yy(v).toFixed(1); pen = true; });
-    svg = [0, 24, 48, 72, 96, 120, 144].map(i => `<path d="M${X(i).toFixed(1)} 8V100" stroke="var(--line)"/>`).join('') + `<path d="M10 100H310" stroke="var(--line)"/><path d="${path}" fill="none" stroke="var(--tx)" stroke-width="1.5" stroke-linejoin="round"/>` + axis([0, 24, 48, 72, 96, 120, 144].map(i => [X(i), dmo(now - (167 - i) * 36e5), i === 0 ? 'start' : 'middle']).concat([[310, 'зараз', 'end']]));
-    body = stat3(vals); leg = 'середнє по годинах';
+    const W = y.wk, vals = W.filter(x => x.p != null).map(x => x.p);
+    svg = bars(W, (m, i, cx) => `<text x="${cx.toFixed(1)}" y="115" font-size="9" fill="var(--mu)" text-anchor="middle">${i === 6 ? 'сьогодні' : m.d}</text>`, true);
+    body = stat3(vals); leg = 'Середня потужність за кожну добу, кВт';
   } else {
-    const M = y.mo, vals = M.filter(m => m.p != null).map(m => m.p), mx = Math.max(1, ...vals) * 1.1, bw = 300 / 30;
-    svg = `<path d="M10 100H310" stroke="var(--line)"/>` + M.map((m, i) => m.p == null ? '' : `<rect x="${(10 + i * bw + 1).toFixed(1)}" y="${(100 - m.p / mx * 90).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${(m.p / mx * 90).toFixed(1)}" rx="2" fill="var(--ok-dot)" opacity=".75"/>`).join('') + axis([[10, M[0].d, 'start'], [160, M[15].d, 'middle'], [310, M[29].d, 'end']]);
-    body = stat3(vals); leg = 'середня потужність за добу';
+    const M = y.mo, vals = M.filter(m => m.p != null).map(m => m.p);
+    svg = bars(M, (m, i, cx) => (i === 0 || i === 14 || i === 29) ? `<text x="${cx.toFixed(1)}" y="115" font-size="8.5" fill="var(--mu)" text-anchor="${i === 0 ? 'start' : i === 29 ? 'end' : 'middle'}">${i === 29 ? 'сьогодні' : m.d}</text>` : '', false);
+    body = stat3(vals); leg = 'Середня потужність за кожну добу, кВт';
   }
   const chart = `<section class="c"><div class="ch">${I('clock')}<span>Потужність</span>${dmx}</div>${segC}<svg viewBox="0 0 320 118" class="gr" role="img" aria-label="Графік потужності">${svg}</svg>${body}<div class="cap" style="margin-top:8px">${leg}</div></section>`;
   const KN = { sag: 'Просадка', swell: 'Перенапруга', loss: 'Пропала фаза' }, vr = y.vlog.map(v => `<div class="row"><span class="rl"><i class="dt" style="background:${v.k === 'loss' ? 'var(--red)' : v.k === 'swell' ? 'var(--gen-dot)' : 'var(--ok-dot)'}"></i><span>${KN[v.k]} · фаза ${esc(v.ph)}${v.k === 'loss' ? '' : ' · ' + nf(v.v) + ' В'}<div class="cap">${v.src === 'gen' || v.src === 'generator' ? 'генератор' : 'місто'} · ${v.e ? dur((v.e - v.s) / 6e4 < 1 ? 1 : (v.e - v.s) / 6e4) : 'триває'}</div></span></span><span class="cap">${dmH(v.s)}</span></div>`).join('');
