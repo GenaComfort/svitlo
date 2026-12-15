@@ -388,6 +388,17 @@ function pushAnomaly(now) {
       if (now - A.nhS >= 45 * 6e4 && A.nhN !== td) { A.nhN = td; touch(); pushTo(s => s.apt === a, { k: 'anom', title: 'Нічне навантаження', body: 'Уже ' + Math.round((now - A.nhS) / 6e4) + ' хв споживання ≈ ' + A.last.p.toFixed(1).replace('.', ',') + ' кВт. Перевірте, чи не залишено ввімкненими прилади', tag: 'anom' }).catch(() => {}); } }
   }
 }
+const ownSend = (title, body) => pushTo(s => s.owner, { k: 'own', title, body, tag: 'own' }).catch(() => {});
+let ownSince = Date.now();
+function pushOwner(now) {
+  if (!Object.values(db.subs).some(s => s.owner)) return; db.own = db.own || { apt: {} }; db.own.apt = db.own.apt || {};
+  const li = db.lastIngest || 0, N = (+E.OWNER_STALE_MIN || 10) * 6e4; if (!li) return;
+  const gap = now - li;
+  if (gap >= N && !db.own.down) { db.own.down = now; touch(); ownSend('Немає даних від датчиків', 'Жодних даних уже ' + Math.round(gap / 6e4) + ' хв. Перевірте інтернет і роутер у будинку'); }
+  else if (gap < 2 * 6e4 && db.own.down) { const d = now - db.own.down; delete db.own.down; ownSince = now; touch(); ownSend('Дані відновилися', 'Датчики знову на зв’язку (перерва ' + Math.round(d / 6e4) + ' хв)'); }
+  if (gap < 2 * 6e4 && now - ownSince > N) { const sil = []; for (const [a, A] of Object.entries(db.apts)) if (A.last && now - A.last.ts >= N && now - (db.own.apt[a] || 0) > 6 * 36e5) { sil.push(a); db.own.apt[a] = now; }
+    if (sil.length) { touch(); ownSend('Квартира без даних', (sil.length > 4 ? sil.slice(0, 4).join(', ') + ' та ще ' + (sil.length - 4) : sil.join(', ')) + ' — немає даних понад ' + Math.round(N / 6e4) + ' хв'); } }
+}
 function pushBalance(now) {
   const td = dstr(now); if (db.balDay === td || hnow(now) < 10) return; db.balDay = td; db.balN = db.balN || {}; touch();
   const lim = +E.BAL_WARN || 1000;
@@ -490,6 +501,14 @@ async function handle(req, res) {
       const b = await json(req), t = String(b.title || '').trim().slice(0, 80) || 'Світло Комфорт', m = String(b.body || '').trim().slice(0, 300); if (!m) return send(res, 400, { error: 'Порожнє повідомлення' });
       const only = Array.isArray(b.apts) && b.apts.length ? new Set(b.apts.map(String)) : null; const n = await pushEach('msg', s => (only && !only.has(s.apt) ? null : { title: t, body: m, tag: 'msg' })); return send(res, 200, { ok: true, sent: n, subs: Object.keys(db.subs).length });
     }
+    if (p === '/api/admin/owner' && M === 'POST') {
+      const b = await json(req), s = b.sub || {}, k = s.keys || {};
+      if (!/^https:\/\//.test(s.endpoint || '')) return send(res, 400, { error: 'bad sub' });
+      if (b.on === false) { if (db.subs[s.endpoint]) db.subs[s.endpoint].owner = false; }
+      else { if (!k.p256dh || !k.auth) return send(res, 400, { error: 'bad sub' }); const o = db.subs[s.endpoint] || {}; db.subs[s.endpoint] = { ...o, ep: s.endpoint, p256dh: k.p256dh, auth: k.auth, apt: o.apt || '', ts: Date.now(), owner: true }; }
+      touch(); save(); return send(res, 200, { ok: true, owners: Object.values(db.subs).filter(x => x.owner).length });
+    }
+    if (p === '/api/admin/owner-test' && M === 'POST') { const r = await pushTo(s => s.owner, { k: 'own', title: 'Світло Комфорт · власнику', body: 'Службові сповіщення працюють ✅', tag: 'own' }); return send(res, 200, { ok: true, sent: r.length, r }); }
     if (p === '/api/admin/pins' && M === 'POST') {
       const b = await json(req), out = {};
       for (const a of Object.keys(db.apts).sort(cmpA)) if (b.only ? a === b.only : (b.reset || !db.pins[a])) { const pin = String(crypto.randomInt(100000, 1000000)), salt = crypto.randomBytes(8).toString('hex'); db.pins[a] = { salt, hash: pinHash(pin, salt) }; out[a] = pin; }
@@ -586,7 +605,7 @@ function demoInit() {
 
 // ---------- фонові задачі ----------
 function tick() {
-  const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now); pushAnomaly(now);
+  const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now); pushAnomaly(now); pushOwner(now);
   { const src = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, last = db.hist[db.hist.length - 1];
     if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }

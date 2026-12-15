@@ -67,7 +67,8 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
 <div class="stack"><a class="btn" href="/api/admin/backup" download>Завантажити резервну копію</a><input id="rest" type="file" accept="application/json" aria-label="Файл копії"><button class="btn alt" id="restgo">Відновити з файлу</button></div><p id="m-rest" class="err"></p></section>
 
 <section class="c"><div class="ch">7. Сповіщення жильцям</div><p class="cap" style="margin:0 0 8px">Надсилається всім, хто увімкнув сповіщення (та не вимкнув цей тип).</p><input id="pt" placeholder="Заголовок (необов’язково)" aria-label="Заголовок"><textarea id="pb" rows="3" placeholder="Текст повідомлення" aria-label="Текст" style="width:100%;margin-top:8px"></textarea><div class="stack" style="margin-top:8px"><button class="btn" id="psend">Надіслати</button></div><p id="pmsg" class="cap"></p></section>
-<section class="c"><div class="ch">8. Журнал входів</div><div id="logbox"><p class="cap">Завантаження…</p></div></section>`;
+<section class="c"><div class="ch">8. Службові сповіщення мені</div><p class="cap" style="margin:0 0 8px">Якщо датчики не передають дані понад 10 хв (весь будинок або окрема квартира). Вмикається на цьому пристрої.</p><div class="stack"><button class="btn" id="own1">Увімкнути на цьому пристрої</button><button class="btn alt" id="own2">Тестове службове</button><button class="btn alt" id="own0">Вимкнути</button></div><p id="ownm" class="cap"></p></section>
+<section class="c"><div class="ch">9. Журнал входів</div><div id="logbox"><p class="cap">Завантаження…</p></div></section>`;
   $('out').onclick = async e => { e.preventDefault(); await post('/api/logout'); info = null; render(); };
   $('pdf').onchange = onPdf;
   if ($('autogo')) $('autogo').onclick = async () => { try { await post('/api/admin/autosched'); } catch (e) {} await refresh(); };
@@ -85,6 +86,11 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
   $('edopen').onclick = openEd;
   loadSum(); loadLogs();
   $('psend').onclick = async () => { const b = $('pb').value.trim(); if (!b) { $('pmsg').textContent = 'Введіть текст'; return; } if (!confirm('Надіслати всім підписаним?')) return; try { const r = await post('/api/admin/push', { title: $('pt').value, body: b }); $('pmsg').textContent = 'Надіслано: ' + r.sent + ' з ' + r.subs + ' пристроїв'; $('pb').value = ''; } catch (e) { $('pmsg').textContent = 'Помилка: ' + (e.message || e); } };
+  const ownSay = t => { $('ownm').textContent = t; };
+  const b64 = s => { const p = '='.repeat((4 - s.length % 4) % 4), q = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(q, c => c.charCodeAt(0)); };
+  $('own1').onclick = async () => { try { if (!('serviceWorker' in navigator) || !('PushManager' in window)) return ownSay('Тут сповіщення недоступні. На iPhone відкрийте адмінку з іконки «Світло Комфорт» на екрані «Додому».'); if (await Notification.requestPermission() !== 'granted') return ownSay('Дозвіл не надано'); const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; const key = (await (await fetch('/api/push/key')).json()).key; const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) }); const r = await post('/api/admin/owner', { sub: sub.toJSON() }); ownSay('Увімкнено. Пристроїв власника: ' + r.owners); } catch (e) { ownSay('Помилка: ' + (e.message || e)); } };
+  $('own0').onclick = async () => { try { const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await post('/api/admin/owner', { sub: sub.toJSON(), on: false }); ownSay('Вимкнено'); } catch (e) { ownSay('Помилка: ' + (e.message || e)); } };
+  $('own2').onclick = async () => { try { const r = await post('/api/admin/owner-test'); ownSay(r.sent ? 'Надіслано' : 'Немає пристроїв власника'); } catch (e) { ownSay('Помилка: ' + (e.message || e)); } };
   $('aptadd').onclick = () => aptOp(false); $('aptdel').onclick = () => aptOp(true);
   $('restgo').onclick = async () => {
     const f = $('rest').files[0]; if (!f) return say('rest', 'Оберіть файл копії', 1);
