@@ -91,6 +91,7 @@ function ingest(it, now) {
     const k = db.mode === 'gen' ? 'g' : 'c', dk = dstr(ts), mk = dk.slice(0, 7);
     A[k] += delta; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += delta; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += delta;
     A.last = { ts, t: Number.isFinite(tot) ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0 };
+    if (Array.isArray(it.voltage)) vwatchApt(a, it.voltage.map(Number).filter(Number.isFinite), ts);
     if (A.pkd !== dk) { A.pkd = dk; A.pkv = 0; } A.pkv = Math.max(A.pkv || 0, +it.power_kw || 0);
   } else return;
   db.lastIngest = now; touch(); setMode(evalMode(now), now);
@@ -332,7 +333,7 @@ async function pushOne(s, msg) {
     return r.ok ? 'ok' : 'err ' + r.status + ' ' + (await r.text()).slice(0, 120);
   } catch (e) { return 'err ' + e.message; }
 }
-const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік відключень', soon: 'За 30 хвилин до відключення', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора' };
+const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік відключень', soon: 'За 30 хвилин до відключення', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора', anom: 'Підвищене споживання', volt: 'Напруга у квартирі: просадка, стрибок, зникла фаза' };
 const fmtN = n => Math.round(n).toLocaleString('uk-UA').replace(/ /g, ' ');
 const hhmm = h => { const t = Math.round(h * 60); return String(Math.floor(t / 60) % 24 || (t >= 1440 ? 24 : 0)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 const wantsPush = (s, k) => !k || !s.prefs || s.prefs[k] !== false;
@@ -358,6 +359,34 @@ function pushSoon(now) {
       db.sched.soon[key] = true;
       pushTo(() => true, { k: 'soon', title: 'Скоро відключення', body: 'Через ' + Math.max(1, Math.round((t - now) / 6e4)) + ' хв за графіком (о ' + hhmm(q[0]) + ') • генератор ' + hhmm(q[0]) + '–' + hhmm(q[1]), tag: 'soon' }).catch(() => {}); touch(); } }
   for (const k of Object.keys(db.sched.soon)) if (k.slice(0, 10) < yd) delete db.sched.soon[k];
+}
+const vaOpen = {};
+function vwatchApt(a, vs, ts) {
+  const A = a === DEMO_ID ? db.demoApt : db.apts[a]; if (!A || !vs.length) return; const mx = Math.max(...vs);
+  vs.forEach((x, i) => {
+    const key = a + '#' + i; let k = null;
+    if (x < 50 && mx > 150) k = 'loss'; else if (x >= 50 && x < 207) k = 'sag'; else if (x > 253) k = 'swell';
+    const o = vaOpen[key];
+    if (o && (!k || k !== o.k)) { o.e = ts; delete vaOpen[key]; }
+    if (k && !vaOpen[key]) {
+      const ph = vs.length > 1 ? 'ABC'[i] : '', e = { s: ts, e: null, k, ph, v: x }; A.vlog = A.vlog || []; A.vlog.push(e); if (A.vlog.length > 30) A.vlog.shift(); vaOpen[key] = e; touch();
+      if (k === 'loss' || !A.vpN || ts - A.vpN > 30 * 6e4) { A.vpN = ts; const pf = ph ? ' на фазі ' + ph : '';
+        pushTo(s => s.apt === a, { k: 'volt', title: 'Напруга у квартирі', body: k === 'loss' ? 'Зникла напруга' + pf : (k === 'sag' ? 'Просадка напруги: ' : 'Підвищена напруга: ') + Math.round(x) + ' В' + pf + ' • норма 207–253 В', tag: 'volt' }).catch(() => {}); }
+    }
+  });
+}
+function pushAnomaly(now) {
+  const apts = new Set(Object.values(db.subs).map(s => s.apt).filter(Boolean)); if (!apts.size) return;
+  const td = dstr(now), h = hnow(now), NK = +E.NIGHT_KW || 0.8;
+  for (const a of apts) {
+    const A = a === DEMO_ID ? db.demoApt : db.apts[a]; if (!A) continue;
+    const t = A.d[td] || { c: 0, g: 0 }, today = t.c + t.g; let sum = 0, n = 0;
+    for (let i = 1; i <= 7; i++) { const z = A.d[dstr(now - i * 864e5)], q = z ? z.c + z.g : 0; if (q > 0.5) { sum += q; n++; } }
+    if (n >= 3 && A.anD !== td && today >= 5 && today >= 2 * sum / n) { A.anD = td; touch(); pushTo(s => s.apt === a, { k: 'anom', title: 'Підвищене споживання', body: 'Сьогодні вже ' + today.toFixed(1).replace('.', ',') + ' кВт·год • зазвичай за день ≈ ' + (sum / n).toFixed(1).replace('.', ','), tag: 'anom' }).catch(() => {}); }
+    const high = A.last && now - A.last.ts < STALE && h >= 1 && h < 5 && A.last.p >= NK;
+    if (!high) A.nhS = 0; else { if (!A.nhS) A.nhS = now;
+      if (now - A.nhS >= 45 * 6e4 && A.nhN !== td) { A.nhN = td; touch(); pushTo(s => s.apt === a, { k: 'anom', title: 'Нічне навантаження', body: 'Уже ' + Math.round((now - A.nhS) / 6e4) + ' хв споживання ≈ ' + A.last.p.toFixed(1).replace('.', ',') + ' кВт. Перевірте, чи не залишено ввімкненими прилади', tag: 'anom' }).catch(() => {}); } }
+  }
 }
 function pushBalance(now) {
   const td = dstr(now); if (db.balDay === td || hnow(now) < 10) return; db.balDay = td; db.balN = db.balN || {}; touch();
@@ -557,7 +586,7 @@ function demoInit() {
 
 // ---------- фонові задачі ----------
 function tick() {
-  const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now);
+  const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now); pushAnomaly(now);
   { const src = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, last = db.hist[db.hist.length - 1];
     if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }
