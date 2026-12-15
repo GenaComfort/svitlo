@@ -325,7 +325,7 @@ async function pushInit() {
 function pushCard() {
   let body;
   if (!pushOk()) body = isIos && !standalone() ? '<p class="cap">Щоб отримувати сповіщення на iPhone, додайте сайт на екран «Додому»: кнопка «Поділитися» → «На екран “Додому”», потім відкрийте «Світло» з іконки й увімкніть сповіщення тут.</p>' : '<p class="cap">Цей браузер не підтримує сповіщення.</p>';
-  else if (PS.sub) body = '<p class="cap">Сповіщення увімкнено на цьому пристрої.</p><div class="btns"><button class="btn" data-a="ptest">Надіслати тестове</button> <button class="btn alt" data-a="poff">Вимкнути</button></div>';
+  else if (PS.sub) body = '<p class="cap">Сповіщення увімкнено на цьому пристрої.</p><div class="btns"><button class="btn" data-a="ptest">Надіслати тестове</button> <button class="btn alt" data-a="ptest10">Тест через 10 с</button> <button class="btn alt" data-a="poff">Вимкнути</button></div>';
   else body = '<p class="cap">Отримуйте повідомлення, коли зникає чи з’являється світло.</p><div class="btns"><button class="btn" data-a="pon">Увімкнути сповіщення</button></div>';
   return `<section class="c"><div class="ch">${I('bolt')}<span>Сповіщення</span></div>${body}${PS.msg ? '<p class="cap" style="margin-top:8px">' + esc(PS.msg) + '</p>' : ''}</section>`;
 }
@@ -340,11 +340,11 @@ async function pushOn() {
   render();
 }
 async function pushOff() { try { if (PS.sub) { await fetch('/api/push/unsub', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint }) }); await PS.sub.unsubscribe(); } } catch (_) {} PS.sub = null; PS.msg = 'Сповіщення вимкнено.'; render(); }
-async function pushTest() { PS.msg = 'Надсилаю…'; render(); try { const r = await (await fetch('/api/push/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint }) })).json(); PS.msg = r.ok ? 'Надіслано. Сповіщення має з’явитися за кілька секунд.' : 'Не вдалося надіслати: ' + (r.r && r.r[0] || r.error || ''); } catch (e) { PS.msg = 'Помилка мережі.'; } render(); }
+async function pushTest(delay) { PS.msg = delay ? 'Згорніть застосунок: сповіщення прийде через ' + delay + ' с.' : 'Надсилаю…'; render(); try { const r = await (await fetch('/api/push/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint, delay: delay || 0 }) })).json(); if (r.delayed) return; PS.msg = r.ok ? 'Надіслано. Сповіщення має з’явитися за кілька секунд.' : 'Не вдалося надіслати: ' + (r.r && r.r[0] || r.error || ''); } catch (e) { PS.msg = 'Помилка мережі.'; } render(); }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
-  if (a === 'pon') pushOn(); else if (a === 'poff') pushOff(); else if (a === 'ptest') pushTest();
+  if (a === 'pon') pushOn(); else if (a === 'poff') pushOff(); else if (a === 'ptest') pushTest(); else if (a === 'ptest10') pushTest(10);
   else if (a === 'per') { S.per = v; if (S.view === 'stats') render(); }
   else if (a === 'cp') { S.cp = v; render(); }
   else if (a === 'dlg') openDlg();

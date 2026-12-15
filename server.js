@@ -336,6 +336,7 @@ async function handle(req, res) {
     if (p === '/api/push/sub') { const s = b.sub || {}, k = s.keys || {}; if (!/^https:\/\//.test(s.endpoint || '') || !k.p256dh || !k.auth) return send(res, 400, { error: 'bad sub' });
       db.subs[s.endpoint] = { ep: s.endpoint, p256dh: k.p256dh, auth: k.auth, apt: me || String(b.apt || ''), ts: Date.now() }; touch(); save(); return send(res, 200, { ok: true }); }
     if (p === '/api/push/unsub') { delete db.subs[b.endpoint]; touch(); save(); return send(res, 200, { ok: true }); }
+    if (p === '/api/push/test' && +b.delay > 0) { const d = Math.min(30, +b.delay) * 1000; setTimeout(() => pushTo(s => s.ep === b.endpoint && (!me || s.apt === me), { title: 'Світло Комфорт', body: 'Тест у фоні: сповіщення працює, коли застосунок закритий ✅', tag: 'test', ttl: 300 }).catch(() => {}), d); return send(res, 200, { ok: true, delayed: true }); }
     if (p === '/api/push/test') { const r = await pushTo(s => s.ep === b.endpoint && (!me || s.apt === me), { title: 'Світло Комфорт', body: 'Тестове сповіщення працює ✅', tag: 'test', ttl: 300 }); return send(res, 200, { ok: r[0] === 'ok', r }); }
   }
   if (p === '/api/apts' && M === 'GET') return send(res, 200, { apts: Object.keys(db.apts).sort(cmpA).concat(DEMO_ON ? [DEMO_ID] : []) });
