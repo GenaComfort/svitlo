@@ -6,7 +6,7 @@
 <rect x="164" y="146" width="176" height="40" rx="16" fill="#DDF3E8"/><circle cx="196" cy="166" r="10" fill="#FFC265"/><rect x="222" y="160" width="86" height="12" rx="6" fill="#8FB0D8" opacity=".6"/>
 <rect x="150" y="196" width="118" height="116" rx="16" fill="#4FE0A0"/>
 <g fill="#10213F" opacity=".75"><rect x="168" y="214" width="82" height="9" rx="4.5"/><rect x="168" y="238" width="82" height="9" rx="4.5"/><rect x="168" y="262" width="82" height="9" rx="4.5"/><rect x="168" y="286" width="82" height="9" rx="4.5"/></g>
-<rect x="278" y="196" width="86" height="116" rx="14" fill="#FFC265"/><path d="M326 204l-14 20h10l-4 16 16-22h-10z" fill="#10213F"/>
+<rect x="278" y="196" width="86" height="116" rx="14" fill="#FFC265"/>
 <circle cx="308" cy="268" r="12" fill="#10213F"/><circle cx="338" cy="268" r="12" fill="#10213F"/><g fill="#FFC265"><circle cx="304" cy="268" r="2.4"/><circle cx="312" cy="268" r="2.4"/><circle cx="334" cy="268" r="2.4"/><circle cx="342" cy="268" r="2.4"/></g>
 <rect x="150" y="334" width="56" height="20" rx="8" fill="#8FB0D8"/><rect x="306" y="334" width="56" height="20" rx="8" fill="#8FB0D8"/>
-</g></svg>
+</g><path transform="translate(256 262) scale(.82) translate(-263 -208)" d="M290 74L178 238h74l-24 104 120-178h-76z" fill="#4FE0A0" stroke="#10213F" stroke-width="20" stroke-linejoin="round" paint-order="stroke"/></svg>
