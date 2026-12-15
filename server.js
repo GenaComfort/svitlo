@@ -53,9 +53,10 @@ function setMode(m, now) {
     const pr = db.lastReal; // останній відомий режим (пауза «невідомо» не скидає)
     if (pr && pr.m !== m) {
       db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift();
-      if (Object.keys(db.subs || {}).length) {
+      {
         const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since);
-        pushTo(() => true, m === 'gen' ? { title: '🔴 Світло зникло', body: 'Працює генератор • світло було ' + was, tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося', body: 'Міська мережа • світла не було ' + was, tag: 'mode', k: 'mode' }).catch(() => {});
+        const msgM = m === 'gen' ? { title: '🔴 Світло зникло', body: 'Працює генератор • світло було ' + was, tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося', body: 'Міська мережа • світла не було ' + was, tag: 'mode', k: 'mode' };
+        addFeed(msgM.title, msgM.body); if (Object.keys(db.subs || {}).length) pushTo(() => true, msgM).catch(() => {});
       }
     }
     if (!pr || pr.m !== m) db.lastReal = { m, since: now };
@@ -195,7 +196,7 @@ function state(aptQ) {
   }
   const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final, idle: mo.idle, idleApt: mo.idleApt, otherAll: mo.otherAll, otherApt: mo.otherApt, kwh: mo.tot ? mo.tot.c : 0, avgKw: mo.avgKw || (mo.moto && mo.tot ? +(mo.tot.c / mo.moto).toFixed(2) : 0), lph: mo.lph || (mo.moto ? +(mo.fuelL / mo.moto).toFixed(2) : 0), lpk: mo.lpk || (mo.tot && mo.tot.c ? +(mo.fuelL / mo.tot.c).toFixed(3) : 0) } : null;
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, gen, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || [])].sort((p, q) => q.ts - p.ts).slice(0, 15), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, gen, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -333,6 +334,8 @@ async function pushOne(s, msg) {
     return r.ok ? 'ok' : 'err ' + r.status + ' ' + (await r.text()).slice(0, 120);
   } catch (e) { return 'err ' + e.message; }
 }
+db.feed = db.feed || []; db.afeed = db.afeed || {};
+function addFeed(t, b, apt) { const L = apt ? (db.afeed[apt] = db.afeed[apt] || []) : db.feed; L.push({ ts: Date.now(), t, b }); if (L.length > (apt ? 20 : 50)) L.shift(); touch(); }
 const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік відключень', soon: 'За 30 хвилин до відключення', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора', volt: 'Напруга у квартирі: просадка, стрибок, зникла фаза' };
 const fmtN = n => Math.round(n).toLocaleString('uk-UA').replace(/ /g, ' ');
 const hhmm = h => { const t = Math.round(h * 60); return String(Math.floor(t / 60) % 24 || (t >= 1440 ? 24 : 0)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
@@ -341,12 +344,13 @@ async function pushTo(pred, msg) { const res = []; for (const s of Object.values
 async function pushEach(kind, fn) { let n = 0; for (const s of Object.values(db.subs)) { if (!wantsPush(s, kind)) continue; const m = fn(s); if (!m) continue; await pushOne(s, { ...m, k: kind }); n++; } return n; }
 const curBal = a => { const id = Object.keys(db.months).sort().pop(), d = id && db.months[id]; if (!d) return null; const x = a === DEMO_ID ? demoRowFor(d) : d.apts.find(z => z.a === a); return x ? (d.bal ? x.b : x.r) : null; };
 function notifyCalc(doc) {
-  db.calcN = db.calcN || {}; if (db.calcN[doc.id]) return; db.calcN[doc.id] = true;
+  db.calcN = db.calcN || {}; if (db.calcN[doc.id]) return; db.calcN[doc.id] = true; addFeed('🧾 Розрахунок за ' + (doc.mn || doc.title) + ' готовий', 'Документ завантажено, дивіться «Фінанси»');
   pushEach('calc', s => { const x = s.apt === DEMO_ID ? demoRowFor(doc) : doc.apts.find(z => z.a === s.apt); return x ? { title: '🧾 Розрахунок за ' + (doc.mn || doc.title) + ' готовий', body: 'До сплати ' + fmtN(x.t) + ' грн • баланс після розрахунку ' + fmtN(x.r) + ' грн', tag: 'calc' } : null; }).catch(() => {});
 }
 function notifySched(dates, now) {
   db.sched.notified = db.sched.notified || {}; const td = dstr(now), tm = dstr(now + 864e5);
   for (const d of dates) { if ((d !== td && d !== tm) || db.sched.notified[d]) continue; db.sched.notified[d] = true; const sg = db.sched.days[d] || [];
+    addFeed('📅 Графік на ' + (d === tm ? 'завтра' : 'сьогодні') + ' (черга ' + db.sched.group + ')', sg.length ? sg.map(q => hhmm(q[0]) + '–' + hhmm(q[1])).join(' • ') : 'Відключень немає');
     pushTo(() => true, { k: 'sched', title: '📅 Графік на ' + (d === tm ? 'завтра' : 'сьогодні') + ' (черга ' + db.sched.group + ')', body: sg.length ? sg.map(q => hhmm(q[0]) + '–' + hhmm(q[1])).join(' • ') : 'Відключень немає', tag: 'sched' }).catch(() => {}); }
   for (const k of Object.keys(db.sched.notified)) if (k < dstr(now - 3 * 864e5)) delete db.sched.notified[k];
 }
@@ -371,7 +375,8 @@ function vwatchApt(a, vs, ts) {
     if (k && !vaOpen[key]) {
       const ph = vs.length > 1 ? 'ABC'[i] : '', e = { s: ts, e: null, k, ph, v: x }; A.vlog = A.vlog || []; A.vlog.push(e); if (A.vlog.length > 30) A.vlog.shift(); vaOpen[key] = e; touch();
       if (k === 'loss' || !A.vpN || ts - A.vpN > 30 * 6e4) { A.vpN = ts; const pf = ph ? ' на фазі ' + ph : '';
-        pushTo(s => s.apt === a, { k: 'volt', title: (k === 'loss' ? '🚨 ' : '⚠️ ') + 'Напруга у квартирі', body: k === 'loss' ? 'Зникла напруга' + pf : (k === 'sag' ? 'Просадка напруги: ' : 'Підвищена напруга: ') + Math.round(x) + ' В' + pf + ' • норма 207–253 В', tag: 'volt' }).catch(() => {}); }
+        const vm = { k: 'volt', title: (k === 'loss' ? '🚨 ' : '⚠️ ') + 'Напруга у квартирі', body: k === 'loss' ? 'Зникла напруга' + pf : (k === 'sag' ? 'Просадка напруги: ' : 'Підвищена напруга: ') + Math.round(x) + ' В' + pf + ' • норма 207–253 В', tag: 'volt' };
+        addFeed(vm.title, vm.body, a); pushTo(s => s.apt === a, vm).catch(() => {}); }
     }
   });
 }
@@ -389,8 +394,8 @@ function pushOwner(now) {
 function pushBalance(now) {
   const td = dstr(now); if (db.balDay === td || hnow(now) < 10) return; db.balDay = td; db.balN = db.balN || {}; touch();
   const lim = +E.BAL_WARN || 1000;
-  for (const a of new Set(Object.values(db.subs).map(s => s.apt).filter(Boolean))) { const b = curBal(a); if (b == null || b >= lim || now - (db.balN[a] || 0) < 3 * 864e5) continue; db.balN[a] = now;
-    pushTo(s => s.apt === a, { k: 'bal', title: b < 0 ? '💸 Борг за світло' : '🪫 Низький баланс', body: (b < 0 ? 'Борг ' : 'Баланс ') + fmtN(Math.abs(b)) + ' грн. Поповніть рахунок.', tag: 'bal' }).catch(() => {}); }
+  for (const a of new Set(Object.values(db.subs).map(s => s.apt).filter(Boolean))) { const b = curBal(a); if (b == null || b >= lim || now - (db.balN[a] || 0) < 3 * 864e5) continue; db.balN[a] = now; const bm = { k: 'bal', title: b < 0 ? '💸 Борг за світло' : '🪫 Низький баланс', body: (b < 0 ? 'Борг ' : 'Баланс ') + fmtN(Math.abs(b)) + ' грн. Поповніть рахунок.', tag: 'bal' };
+    addFeed(bm.title, bm.body, a); pushTo(s => s.apt === a, bm).catch(() => {}); }
 }
 
 async function handle(req, res) {
@@ -493,6 +498,7 @@ async function handle(req, res) {
     }
     if (p === '/api/admin/push' && M === 'POST') {
       const b = await json(req), t0 = String(b.title || '').trim().slice(0, 80) || 'Світло Комфорт', t = /^\p{Extended_Pictographic}/u.test(t0) ? t0 : '📢 ' + t0, m = String(b.body || '').trim().slice(0, 300); if (!m) return send(res, 400, { error: 'Порожнє повідомлення' });
+      addFeed(t, m);
       const only = Array.isArray(b.apts) && b.apts.length ? new Set(b.apts.map(String)) : null; const n = await pushEach('msg', s => (only && !only.has(s.apt) ? null : { title: t, body: m, tag: 'msg' })); return send(res, 200, { ok: true, sent: n, subs: Object.keys(db.subs).length });
     }
     if (p === '/api/admin/owner' && M === 'POST') {
