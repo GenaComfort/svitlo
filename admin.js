@@ -50,7 +50,11 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
 
 <section class="c"><div class="ch">3. PIN-коди квартир</div>
 <p class="cap" style="margin:6px 0 10px">PIN потрібен жильцю, щоб бачити фінанси своєї квартири. Коди показуються тільки один раз: збережіть або роздрукуйте.</p>
-<div class="stack"><button class="btn" id="pinnew">Видати коди тим, у кого їх ще немає</button><button class="btn alt" id="pinall">Перегенерувати всі коди</button></div><p id="m-pin" class="err"></p><div id="pins"></div></section>`;
+<div class="stack"><button class="btn" id="pinnew">Видати коди тим, у кого їх ще немає</button><button class="btn alt" id="pinall">Перегенерувати всі коди</button></div><p id="m-pin" class="err"></p><div id="pins"></div></section>
+
+<section class="c"><div class="ch">4. Редагувати дані місяця вручну</div>
+<p class="cap" style="margin:6px 0 10px">Відкрийте вже завантажений місяць, виправте числа й збережіть. «Споживання», «Всього» та «Залишок» рахуються самі: споживання = кінець − початок, всього = за місяць + інші, залишок = баланс − всього.</p>
+<div class="stack"><select id="edm" aria-label="Місяць" style="font:inherit;min-height:44px;border:1px solid var(--bd);border-radius:12px;background:var(--card);color:inherit;padding:8px 12px">${info.months.length ? info.months.slice().reverse().map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('') : '<option value="">немає місяців</option>'}</select><button class="btn alt" id="edopen">Відкрити для редагування</button></div><p id="m-ed" class="err"></p><div id="edbox"></div></section>`;
   $('out').onclick = async e => { e.preventDefault(); await post('/api/logout'); info = null; render(); };
   $('pdf').onchange = onPdf;
   if ($('autogo')) $('autogo').onclick = async () => { try { await post('/api/admin/autosched'); } catch (e) {} await refresh(); };
@@ -63,6 +67,7 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
       say('pin', ks.length ? 'Видано кодів: ' + ks.length : 'Нових кодів немає: усі квартири вже мають PIN');
     } catch (e) { say('pin', e.message, 1); }
   };
+  $('edopen').onclick = openEd;
   $('pinnew').onclick = pins(false); $('pinall').onclick = pins(true);
   if (pending) showPrev();
 }
@@ -81,4 +86,36 @@ ${problems.length ? `<p class="err">Знайдено розбіжності (${p
 <button class="btn" id="save">${problems.length ? 'Все одно записати' : 'Підтвердити й записати'}</button></div>`;
   $('save').onclick = async () => { try { const r = await post('/api/admin/month', doc); pending = null; $('prev').innerHTML = ''; say('pdf', `Записано: ${doc.title}, квартир: ${r.apts}`); await refresh(); say('pdf', `Записано: ${doc.title}, квартир: ${r.apts}`); } catch (er) { say('pdf', er.message, 1); } };
 }
+// ---------- ручне редагування місяця ----------
+let ed = null;
+const MF = [['moto', 'Моточаси, год'], ['fuelL', 'Паливо, л'], ['price', 'Ціна палива, грн/л'], ['fuelCost', 'Вартість палива, грн'], ['start', 'Початкова, грн/кВт·год'], ['idle', 'Холостий хід, грн/кВт·год'], ['final', 'Кінцева, грн/кВт·год'], ['idleApt', 'Холостий хід на квартиру, грн'], ['otherAll', 'Інші витрати, всього, грн'], ['otherApt', 'Інші витрати на квартиру, грн']];
+const IS = 'font:inherit;color:inherit;width:100%;min-width:64px;min-height:36px;border:1px solid var(--bd);border-radius:8px;background:var(--card);padding:4px 6px;box-sizing:border-box';
+function calcRow(x) { x.c = x.e - x.s; x.t = x.m + x.o; x.r = x.b - x.t; }
+function calcTot() { const t = { s: 0, b: 0, e: 0, c: 0, m: 0, o: 0, t: 0, r: 0 }; for (const x of ed.apts) if (x.f !== 'off') for (const k in t) t[k] += x[k]; ed.tot = t; }
+async function openEd() {
+  const id = $('edm').value; if (!id) return;
+  try { ed = await api('/api/admin/month?id=' + encodeURIComponent(id)); say('ed', ''); showEd(); } catch (e) { say('ed', e.message, 1); }
+}
+function showEd() {
+  const num = (k, v, st) => `<input type="number" step="any" inputmode="decimal" data-k="${k}" value="${v}" style="${IS}${st || ''}">`;
+  $('edbox').innerHTML = `<div class="stack"><b>${esc(ed.title || ed.id)}</b>
+${MF.map(([k, l]) => `<label class="row" style="gap:8px;align-items:center"><span style="flex:1">${l}</span><span style="width:130px">${num('M.' + k, ed[k] ?? 0)}</span></label>`).join('')}
+<div style="overflow-x:auto"><table class="t" id="edt" style="min-width:760px"><tr><th>Кв.</th><th>На початок, кВт·год</th><th>Баланс, грн</th><th>На кінець, кВт·год</th><th>Спожито</th><th>За місяць, грн</th><th>Інші, грн</th><th>Всього</th><th>Залишок</th><th>Статус</th></tr>
+${ed.apts.map((x, i) => `<tr data-i="${i}"><td><b>${esc(x.a)}</b></td><td>${num('s', x.s)}</td><td>${num('b', x.b)}</td><td>${num('e', x.e)}</td><td class="c">${nf(x.c)}</td><td>${num('m', x.m)}</td><td>${num('o', x.o)}</td><td class="t">${nf(x.t)}</td><td class="r">${nf(x.r)}</td><td><select data-k="f" style="${IS}"><option value=""${x.f === '' ? ' selected' : ''}>—</option><option value="A"${x.f === 'A' ? ' selected' : ''}>А</option><option value="off"${x.f === 'off' ? ' selected' : ''}>відкл.</option></select></td></tr>`).join('')}
+<tr id="edtot"></tr></table></div>
+<p class="cap">Квартири зі статусом «відкл.» не входять до підсумків. Додавати чи видаляти квартири тут не можна, для цього завантажте PDF.</p>
+<button class="btn" id="edsave">Зберегти зміни</button></div>`;
+  paintTot();
+  $('edbox').oninput = $('edbox').onchange = e => {
+    const el = e.target, k = el.dataset.k; if (!k) return;
+    if (k.startsWith('M.')) { ed[k.slice(2)] = parseFloat(el.value) || 0; return; }
+    const x = ed.apts[+el.closest('tr').dataset.i]; x[k] = k === 'f' ? el.value : (parseFloat(el.value) || 0);
+    calcRow(x); const tr = el.closest('tr'); tr.querySelector('.c').textContent = nf(x.c); tr.querySelector('.t').textContent = nf(x.t); tr.querySelector('.r').textContent = nf(x.r); paintTot();
+  };
+  $('edsave').onclick = async () => {
+    for (const x of ed.apts) calcRow(x); calcTot();
+    try { const r = await post('/api/admin/month', ed); say('ed', 'Збережено: ' + (ed.title || ed.id) + ', квартир: ' + r.apts); await refresh(); say('ed', 'Збережено: ' + (ed.title || ed.id)); } catch (e) { say('ed', e.message, 1); }
+  };
+}
+function paintTot() { calcTot(); const t = ed.tot; $('edtot').innerHTML = `<td><b>Разом</b></td><td>${nf(t.s)}</td><td>${nf(t.b)}</td><td>${nf(t.e)}</td><td>${nf(t.c)}</td><td>${nf(t.m)}</td><td>${nf(t.o)}</td><td>${nf(t.t)}</td><td>${nf(t.r)}</td><td></td>`; }
 refresh();

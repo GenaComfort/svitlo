@@ -211,6 +211,7 @@ async function handle(req, res) {
     if (!isAdm()) return send(res, 401, { error: 'admin' });
     if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY }); }
     if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
+    if (p === '/api/admin/month' && M === 'GET') { const m = db.months[u.searchParams.get('id') || '']; return m ? send(res, 200, m) : send(res, 404, { error: 'Місяць не знайдено' }); }
     if (p === '/api/admin/month' && M === 'POST') {
       const d = await json(req, 5e6);
       if (!/^\d{4}-\d{2}$/.test(d.id || '') || !Array.isArray(d.apts) || !d.apts.length || !d.apts.every(x => typeof x.a === 'string' && ['s', 'b', 'e', 'c', 'm', 'o', 't', 'r'].every(k => Number.isFinite(x[k])))) return send(res, 400, { error: 'Некоректні дані місяця' });
