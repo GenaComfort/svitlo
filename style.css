@@ -111,3 +111,5 @@ ul.pb{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--bad)}
 .mrow{padding:8px 0}.mrow+.mrow{border-top:1px solid var(--line)}.mrow .cap{margin-top:2px;line-height:1.5}
 .seg button{padding-left:2px;padding-right:2px;font-size:13px}
 @media print{body.pp section.c:not(:has(#pins)),body.pp header.hd,body.pp .noprint{display:none!important}body.pp{background:#fff;color:#000}}
+
+.gdk{background:var(--st);color:#fff;box-shadow:0 10px 24px rgba(16,33,63,.2)}.gdk .cap,.gdk .row .cap{color:rgba(255,255,255,.7)}.gdk .row+.row{border-color:rgba(255,255,255,.16)}.gdk svg{color:#fff}.gdk .dm{background:rgba(255,255,255,.16);color:#fff}.gdk .ch .on{font-style:normal;font-size:11.5px;font-weight:700;margin-left:auto;padding:3px 9px;border-radius:999px;background:rgba(255,170,40,.22);color:#ffc15a}
