@@ -209,13 +209,14 @@ async function handle(req, res) {
   }
   if (p.startsWith('/api/admin/')) {
     if (!isAdm()) return send(res, 401, { error: 'admin' });
-    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY }); }
+    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY }); }
     if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
     if (p === '/api/admin/month' && M === 'POST') {
       const d = await json(req, 5e6);
       if (!/^\d{4}-\d{2}$/.test(d.id || '') || !Array.isArray(d.apts) || !d.apts.length || !d.apts.every(x => typeof x.a === 'string' && ['s', 'b', 'e', 'c', 'm', 'o', 't', 'r'].every(k => Number.isFinite(x[k])))) return send(res, 400, { error: 'Некоректні дані місяця' });
       applyMonth(d); return send(res, 200, { ok: true, id: d.id, apts: d.apts.length });
     }
+    if (p === '/api/admin/autosched' && M === 'POST') return send(res, 200, await autoSched());
     if (p === '/api/admin/schedule' && M === 'POST') {
       const b = await json(req), r = parseSchedule(String(b.text || ''), Date.now()); if (!Object.keys(r.days).length) return send(res, 422, { error: 'Не знайдено «Сьогодні, дд.мм» або «Завтра, дд.мм» з інтервалами' });
       Object.assign(db.sched.days, r.days); if (r.group) db.sched.group = r.group; touch(); save(); return send(res, 200, { ok: true, days: r.days, group: db.sched.group });
@@ -231,6 +232,56 @@ async function handle(req, res) {
 }
 const server = http.createServer((req, res) => { handle(req, res).catch(e => { if (!res.headersSent) send(res, e.status || 500, { error: e.message || 'error' }); else res.end(); }); });
 
+
+// ---------- автозавантаження графіка з публічного Telegram-каналу ----------
+const TG_CH = E.TG_CHANNEL || 'dnipro_svitlo_voda', AUTO_ON = E.AUTO_SCHED !== '0';
+const MONTHS_UK = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня'];
+const unent = t => t.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&');
+function tgPosts(html) {
+  const out = [];
+  for (const blk of html.split('tgme_widget_message_wrap').slice(1)) {
+    const id = (blk.match(/data-post="[^"\/]+\/(\d+)"/) || [])[1], tm = (blk.match(/<time[^>]*datetime="([^"]+)"/) || [])[1];
+    const m = blk.match(/class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/); if (!id || !m) continue;
+    const text = unent(m[1].replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div)>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/[ \t]+/g, ' ');
+    out.push({ id: +id, ts: tm ? Date.parse(tm) : Date.now(), text });
+  }
+  return out;
+}
+// Повертає { date:'YYYY-MM-DD', segs:[[start,end],...] } або null
+function parseGroupPost(p, group) {
+  const lines = p.text.split('\n').map(x => x.trim()), re = new RegExp('^\\W*' + group.replace('.', '\\.') + '\\s*черг', 'i'), anyQ = /^\W*\d{1,2}\.\d\s*черг/i;
+  const i0 = lines.findIndex(l => re.test(l)); if (i0 < 0) return null;
+  const firstQ = lines.findIndex(l => anyQ.test(l)), head = lines.slice(0, firstQ < 0 ? i0 : firstQ).join(' ');
+  const yr = +dstr(p.ts).slice(0, 4); let mo, dy;
+  const a = head.match(new RegExp('(\\d{1,2})\\s+(' + MONTHS_UK.join('|') + ')', 'i')), b = head.match(/(\d{1,2})\.(\d{2})(?!\d)/);
+  if (a) { dy = +a[1]; mo = MONTHS_UK.indexOf(a[2].toLowerCase()) + 1; } else if (b) { dy = +b[1]; mo = +b[2]; } else return null;
+  if (mo < 1 || mo > 12 || dy < 1 || dy > 31) return null;
+  const pm = +dstr(p.ts).slice(5, 7), year = mo + 6 < pm ? yr + 1 : mo - 6 > pm ? yr - 1 : yr;
+  const segs = [];
+  for (let i = i0 + 1; i < lines.length && !anyQ.test(lines[i]); i++) {
+    const r = lines[i].match(/(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})/); if (!r) continue;
+    const s = +r[1] + r[2] / 60; let e = +r[3] + r[4] / 60; if (e === 0) e = 24;
+    if (e > s) segs.push([s, e]); else { segs.push([s, 24]); }
+  }
+  if (!segs.length) return null;
+  return { date: year + '-' + String(mo).padStart(2, '0') + '-' + String(dy).padStart(2, '0'), segs };
+}
+async function autoSched() {
+  const now = Date.now(); db.auto = db.auto || {}; db.schedIds = db.schedIds || {};
+  try {
+    const r = await fetch('https://t.me/s/' + TG_CH, { headers: { 'user-agent': 'Mozilla/5.0 svitlo' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('t.me: HTTP ' + r.status);
+    const posts = tgPosts(await r.text()), group = db.sched.group, today = dstr(now), upd = [];
+    for (const p of posts.sort((x, y) => x.id - y.id)) {
+      const g = parseGroupPost(p, group); if (!g || g.date < today) continue;
+      if ((db.schedIds[g.date] || 0) < p.id) { db.sched.days[g.date] = g.segs; db.schedIds[g.date] = p.id; upd.push(g.date); }
+    }
+    db.auto = { ts: now, ok: true, posts: posts.length, upd: [...new Set(upd)], msg: upd.length ? 'Оновлено: ' + [...new Set(upd)].join(', ') : 'Нових змін немає' };
+    if (upd.length) touch();
+  } catch (e) { db.auto = { ts: now, ok: false, msg: e.message || String(e), posts: 0, upd: [] }; }
+  touch(); save(); return db.auto;
+}
+
 // ---------- фонові задачі ----------
 function tick() {
   const now = Date.now(); setMode(evalMode(now), now);
@@ -238,7 +289,8 @@ function tick() {
   const old = dstr(now - 3 * 864e5); for (const k of Object.keys(db.sched.days)) if (k < old) { delete db.sched.days[k]; touch(); }
   save();
 }
-setInterval(tick, 30000); process.on('SIGTERM', () => { save(); process.exit(0); });
+setInterval(tick, 30000);
+if (AUTO_ON) { setTimeout(autoSched, 5000); setInterval(autoSched, 10 * 60000); } process.on('SIGTERM', () => { save(); process.exit(0); });
 
 // ---------- DEMO: тестові дані та імітація датчиків ----------
 function demo() {

@@ -45,6 +45,7 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
 
 <section class="c"><div class="ch">2. Графік відключень</div>
 <p class="cap" style="margin:6px 0 10px">Вставте текст графіка з бота (блоки «Сьогодні, дд.мм» і «Завтра, дд.мм»). Поточна група: ${esc(info.group)}. Є дні: ${info.sched.length ? info.sched.join(', ') : 'немає'}.</p>
+<p class="cap" style="margin:0 0 10px">Автоматично з каналу t.me/${esc(info.channel || '')}: ${info.autoOn ? (info.auto ? (info.auto.ok ? '✓ ' : '✗ ') + esc(info.auto.msg) + ', ' + new Date(info.auto.ts).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : 'ще не запускалось') : 'вимкнено'}. <button class="btn" id="autogo" style="margin-left:6px">Оновити зараз</button></p>
 <textarea id="sch" placeholder="Сьогодні, 15.12&#10;🔴 00:00–01:30 · 1 год 30 хв&#10;..." aria-label="Текст графіка"></textarea><p id="m-sch" class="err"></p><div style="margin-top:10px"><button class="btn" id="schgo">Зберегти графік</button></div></section>
 
 <section class="c"><div class="ch">3. PIN-коди квартир</div>
@@ -52,6 +53,7 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
 <div class="stack"><button class="btn" id="pinnew">Видати коди тим, у кого їх ще немає</button><button class="btn alt" id="pinall">Перегенерувати всі коди</button></div><p id="m-pin" class="err"></p><div id="pins"></div></section>`;
   $('out').onclick = async e => { e.preventDefault(); await post('/api/logout'); info = null; render(); };
   $('pdf').onchange = onPdf;
+  if ($('autogo')) $('autogo').onclick = async () => { try { await post('/api/admin/autosched'); } catch (e) {} await refresh(); };
   $('schgo').onclick = async () => { try { const r = await post('/api/admin/schedule', { text: $('sch').value }); say('sch', 'Збережено днів: ' + Object.keys(r.days).length + ', група ' + r.group); await refresh(); } catch (e) { say('sch', e.message, 1); } };
   const pins = reset => async () => {
     if (reset && !confirm('Старі PIN-коди перестануть працювати. Продовжити?')) return;
