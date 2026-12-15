@@ -18,7 +18,7 @@ fs.mkdirSync(DATA, { recursive: true });
 const DBF = path.join(DATA, 'db.json');
 let db = { apts: {}, dev: {}, periods: [], events: [], months: {}, pins: {}, sched: { group: E.OUTAGE_GROUP || '15.1', days: {} }, mode: 'unknown', modeSince: Date.now(), lastIngest: 0 };
 try { Object.assign(db, JSON.parse(fs.readFileSync(DBF, 'utf8'))); } catch (e) {}
-db.hist = db.hist || [];
+db.hist = db.hist || []; db.histH = db.histH || []; db.vlog = db.vlog || []; db.logins = db.logins || [];
 let dirty = false;
 const touch = () => { dirty = true; };
 function save() { if (!dirty) return; dirty = false; const t = DBF + '.tmp'; fs.writeFileSync(t, JSON.stringify(db)); fs.renameSync(t, DBF); }
@@ -46,12 +46,26 @@ function setMode(m, now) {
   db.mode = m; db.modeSince = now; touch();
 }
 
+// ---------- журнал стрибків напруги ----------
+const vopen = {}; for (const e of db.vlog) if (e.e == null) vopen[e.src + 'ABC'.indexOf(e.ph)] = e;
+function vwatch(src, v, ts) {
+  if (!v.length) return; const mx = Math.max(...v);
+  v.forEach((x, i) => {
+    const key = src + i; let k = null;
+    if (x < 50 && mx > 150) k = 'loss'; else if (x >= 50 && x < 207) k = 'sag'; else if (x > 253) k = 'swell';
+    const o = vopen[key];
+    if (o && (!k || k !== o.k)) { o.e = ts; delete vopen[key]; touch(); }
+    if (k && !vopen[key]) { const e = { s: ts, e: null, k, ph: 'ABC'[i] || String(i + 1), v: x, src }; db.vlog.push(e); vopen[key] = e; if (db.vlog.length > 200) db.vlog.shift(); touch(); }
+    else if (k && vopen[key]) { const e = vopen[key]; e.v = k === 'swell' ? Math.max(e.v, x) : Math.min(e.v, x); }
+  });
+}
 // ---------- прийом даних від датчиків ----------
 function ingest(it, now) {
   const dev = String(it.device || ''), ts = Math.min(+it.ts || now, now);
   if (dev === 'city' || dev === 'generator') {
     const arr = x => (Array.isArray(x) ? x : []).map(Number).filter(Number.isFinite);
     db.dev[dev] = { ts, p: +it.power_kw || 0, v: arr(it.voltage), e: +it.total_kwh || 0, c: arr(it.current), pk: arr(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null };
+    vwatch(dev, db.dev[dev].v, ts);
   } else if (dev.startsWith('apt:')) {
     const a = dev.slice(4).trim(); if (!a) return;
     const A = db.apts[a] || (db.apts[a] = { city0: 0, gen0: 0, c: 0, g: 0, d: {}, m: {} });
@@ -73,6 +87,24 @@ function hoursIn(from, to) {
   return { city: Math.round(c), gen: Math.round(g) };
 }
 
+function outStats(from, to) {
+  let n = 0, sum = 0, mxO = 0, mxL = 0;
+  for (const p of db.periods) { const s = Math.max(p.s, from), e = Math.min(p.e == null ? to : p.e, to); if (e - s < 6e4) continue; const m = (e - s) / 6e4; if (p.src === 'gen') { n++; sum += m; mxO = Math.max(mxO, m); } else mxL = Math.max(mxL, m); }
+  return { n, avg: n ? Math.round(sum / n) : 0, mxO: Math.round(mxO), mxL: Math.round(mxL) };
+}
+function monthsInfo() {
+  const ids = Object.keys(db.months).sort(), pay = [], cmp = [];
+  ids.forEach((id, i) => {
+    const d = db.months[id], nx = db.months[ids[i + 1]]; if (d.bal) return;
+    cmp.push({ id, title: d.title, c: d.tot.c, m: d.tot.m, fuelL: d.fuelL, fuelCost: d.fuelCost, moto: d.moto, price: d.price, final: d.final, other: d.otherAll || 0 });
+    let p = null; if (nx) { p = 0; const bm = new Map(nx.apts.map(x => [x.a, x])); for (const x of d.apts) { if (x.f === 'off') continue; const y = bm.get(x.a); if (y) p += y.b - x.r; } }
+    pay.push({ id, title: d.title, mg: d.mg, pay: p == null ? null : Math.round(p), fuel: d.fuelCost || 0, other: d.otherAll || 0 });
+  });
+  return { pay: pay.slice(-6), cmp: cmp.slice(-6) };
+}
+const WD = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+function maskIp(ip) { ip = String(ip || ''); if (ip.includes(':') && !ip.includes('.')) return ip.split(':').slice(0, 2).join(':') + ':…'; const p = ip.replace('::ffff:', '').split('.'); return p.length === 4 ? p[0] + '.' + p[1] + '.*.*' : '—'; }
+function logLogin(k, a, ok, ip) { db.logins.push({ ts: Date.now(), k, a, ok, ip: maskIp(ip) }); if (db.logins.length > 500) db.logins.splice(0, db.logins.length - 500); touch(); }
 // ---------- «Енергія»: потік, фази, графік, обліки ----------
 const HIST_STEP = 300000;
 function sysData(now, mode, apts) {
@@ -93,7 +125,23 @@ function sysData(now, mode, apts) {
   if (hist.length < 6) { hDemo = true; hist = []; const segs = d => db.sched.days[d] || [];
     for (let t = Math.floor((now - 864e5) / HIST_STEP) * HIST_STEP; t <= now; t += HIST_STEP) { const h = hnow(t), dd = dstr(t), gen = segs(dd).some(q => q[0] <= h && h < q[1]);
       hist.push({ t, p: +Math.max(2, 17 + 9 * Math.sin((h - 9) / 24 * 6.283) + 3 * Math.sin(t / 2e6) + 2 * Math.sin(t / 7e5)).toFixed(1), m: gen ? 'gen' : 'city' }); } }
-  return { demo: !real, enDemo, hDemo, src: act, p, capKw, loadPct: act === 'gen' ? Math.min(100, Math.round(p / capKw * 100)) : 0, phases: v.map((x, i) => { const sa = c.reduce((q, z) => q + z, 0), sk = pk.reduce((q, z) => q + z, 0); return { v: x, a: c[i] || 0, kw: pk[i] || 0, pct: sa ? Math.round((c[i] || 0) / sa * 100) : 0, kpct: sk ? Math.round((pk[i] || 0) / sk * 100) : 0 }; }), freq: f, pf, inputA: INPUT_A, en,
+  const mN = mid(now), dpw = h => 17 + 9 * Math.sin((h - 9) / 24 * 6.283), cmp = { t: [], y: [] }, wk = [], mon = [];
+  if (!hDemo) {
+    for (const h of db.hist) { if (h.t >= mN) cmp.t.push([+((h.t - mN) / 36e5).toFixed(2), h.p]); else if (h.t >= mN - 864e5) cmp.y.push([+((h.t - mN + 864e5) / 36e5).toFixed(2), h.p]); }
+    const hm = new Map(db.histH.map(x => [x.t, x.p])), hb = Math.floor(now / 36e5) * 36e5;
+    for (let i = 167; i >= 0; i--) { const v = hm.get(hb - i * 36e5); wk.push(v == null ? null : v); }
+    const dm = {}; for (const x of db.histH) { const k = dstr(x.t); (dm[k] = dm[k] || []).push(x.p); }
+    for (let i = 29; i >= 0; i--) { const k = dstr(now - i * 864e5), a = dm[k]; mon.push({ d: k.slice(8) + '.' + k.slice(5, 7), p: a ? +(a.reduce((q, z) => q + z, 0) / a.length).toFixed(1) : null }); }
+  } else {
+    const hh = hnow(now); for (let h = 0; h <= hh; h += 0.25) cmp.t.push([+h.toFixed(2), +(dpw(h) + 2 * Math.sin(h * 3)).toFixed(1)]); for (let h = 0; h <= 24; h += 0.25) cmp.y.push([+h.toFixed(2), +(dpw(h) * 1.08 + 2 * Math.sin(h * 2.3)).toFixed(1)]);
+    for (let i = 167; i >= 0; i--) wk.push(+(dpw((24 - i % 24) % 24) + 2 * Math.sin(i / 5) + (Math.floor(i / 24) % 3)).toFixed(1));
+    for (let i = 29; i >= 0; i--) { const k = dstr(now - i * 864e5); mon.push({ d: k.slice(8) + '.' + k.slice(5, 7), p: +(16 + 4 * Math.sin(i / 3) + (i % 7 === 0 ? 3 : 0)).toFixed(1) }); }
+  }
+  const vlog = db.vlog.slice(-15).reverse().map(e => ({ s: e.s, e: e.e, k: e.k, ph: e.ph, v: e.v, src: e.src })), vDemo = !vlog.length;
+  if (vDemo) [[3.2, 0.1, 'sag', 'B', 198], [9.5, 0.05, 'swell', 'A', 257], [27, 0.3, 'sag', 'C', 187]].forEach(([ago, dur, k, ph, v]) => vlog.push({ s: now - ago * 36e5, e: now - (ago - dur) * 36e5, k, ph, v, src: 'city' }));
+  const gDays = []; for (let i = 6; i >= 0; i--) { const a = mid(now - i * 864e5), b = Math.min(a + 864e5, now); gDays.push({ d: WD[new Date(a + 12 * 36e5).getUTCDay()], min: b > a ? hoursIn(a, b).gen : 0 }); }
+  const ghDemo = !db.periods.length, mAll = Object.values(db.months).filter(m => !m.bal), gh = { demo: ghDemo, days: ghDemo ? [150, 60, 210, 0, 95, 180, 75].map((min, i) => ({ d: gDays[i].d, min })) : gDays, last: mAll.length ? { title: mAll[mAll.length - 1].title, v: mAll[mAll.length - 1].moto } : null, all: mAll.reduce((q, m) => q + (m.moto || 0), 0) };
+  return { cmp, wk, mo: mon, vlog, vDemo, gh, demo: !real, enDemo, hDemo, src: act, p, capKw, loadPct: act === 'gen' ? Math.min(100, Math.round(p / capKw * 100)) : 0, phases: v.map((x, i) => { const sa = c.reduce((q, z) => q + z, 0), sk = pk.reduce((q, z) => q + z, 0); return { v: x, a: c[i] || 0, kw: pk[i] || 0, pct: sa ? Math.round((c[i] || 0) / sa * 100) : 0, kpct: sk ? Math.round((pk[i] || 0) / sk * 100) : 0 }; }), freq: f, pf, inputA: INPUT_A, en,
     tariff: mo ? mo.final : null, fuel: mo && mo.moto > 0 ? { lph: +(mo.fuelL / mo.moto).toFixed(1), price: mo.price } : null, hist };
 }
 function state(aptQ) {
@@ -112,7 +160,10 @@ function state(aptQ) {
   if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
   const dayOf = k => db.sched.days[k] ? { segs: db.sched.days[k] } : null, lab = k => k.slice(8) + '.' + k.slice(5, 7);
-  const hours = { day: hoursIn(mid(now), now), month: hoursIn(mid(now) - (+o.day - 1) * 864e5, now), all: hoursIn(0, now) };
+  const t0m = mid(now) - (+o.day - 1) * 864e5, t0w = mid(now) - 6 * 864e5, t0y = mid(now) - 364 * 864e5;
+  const hours = { day: hoursIn(mid(now), now), week: hoursIn(t0w, now), month: hoursIn(t0m, now), year: hoursIn(t0y, now), all: hoursIn(0, now) };
+  const outs = { day: outStats(mid(now), now), week: outStats(t0w, now), month: outStats(t0m, now), year: outStats(t0y, now), all: outStats(0, now), demo: !db.periods.length };
+  const sumD = k => { const z = A && A.d[k]; return z ? z.c + z.g : 0; }, cmpD = A ? { lw: sumD(dstr(now - 7 * 864e5)), y1: sumD(yd), y8: sumD(dstr(now - 8 * 864e5)), wd: WD[new Date(mid(now) - 12 * 36e5).getUTCDay()] } : null;
   // Немає даних від датчиків: орієнтовно визначаємо джерело за графіком відключень
   let mode = db.mode, since = db.modeSince, est = false;
   if (mode === 'unknown' && db.sched.days[td] && db.sched.days[td].length >= 0) {
@@ -123,12 +174,20 @@ function state(aptQ) {
   }
   const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final } : null;
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, apts, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, apts, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
   const { apts, ...month } = db.months[id], row = apts.find(x => x.a === apt);
-  return row ? { month, row, apt } : null;
+  if (!row) return null;
+  const ids = Object.keys(db.months).sort(), hist = [];
+  let br = null;
+  for (const k of ids) { const d = db.months[k], x = d.apts.find(z => z.a === apt); if (!x) continue;
+    hist.push({ id: k, title: d.title, b: x.b, bal: !!d.bal });
+    if (!d.bal) { const idle = x.m > 0 && x.f !== 'off' ? Math.min(x.m, d.idleApt || 0) : 0; br = { title: d.title, c: x.c, el: x.m - idle, idle, o: x.o, t: x.t }; } }
+  const lastFull = ids.filter(k => !db.months[k].bal).pop(), lx = lastFull && db.months[lastFull].apts.find(z => z.a === apt);
+  if (lx && lx.r != null && id === lastFull) hist.push({ id: 'end', title: 'після розрахунку', b: lx.r, bal: false, end: true });
+  return { month, row, apt, hist: hist.slice(-13), br };
 }
 
 // ---------- PDF-розрахунок -> дані ----------
@@ -231,13 +290,15 @@ async function handle(req, res) {
   }
   if (p === '/api/login' && M === 'POST') {
     if (limited(ip)) return send(res, 429, { error: 'too many' });
-    const b = await json(req); if (!ADMIN_PW || !eq(b.password || '', ADMIN_PW)) return send(res, 401, { error: 'bad password' });
+    const b = await json(req); if (!ADMIN_PW || !eq(b.password || '', ADMIN_PW)) { logLogin('adm', '', false, ip); return send(res, 401, { error: 'bad password' }); }
+    logLogin('adm', '', true, ip);
     cookie(res, req, 'adm', mkTok('adm', '1'), 30 * 86400); return send(res, 200, { ok: true });
   }
   if (p === '/api/apt-login' && M === 'POST') {
     if (limited(ip)) return send(res, 429, { error: 'too many' });
     const b = await json(req), r = db.pins[b.apt];
-    if (!r || !eq(pinHash(b.pin || '', r.salt), r.hash)) return send(res, 401, { error: 'bad pin' });
+    if (!r || !eq(pinHash(b.pin || '', r.salt), r.hash)) { logLogin('apt', String(b.apt || '').slice(0, 12), false, ip); return send(res, 401, { error: 'bad pin' }); }
+    logLogin('apt', b.apt, true, ip);
     cookie(res, req, 'apt', mkTok('apt', b.apt), 30 * 86400); return send(res, 200, { ok: true });
   }
   if (p === '/api/logout' && M === 'POST') { cookie(res, req, 'apt', '', 0); cookie(res, req, 'adm', '', 0); return send(res, 200, { ok: true }); }
@@ -261,9 +322,40 @@ async function handle(req, res) {
       const b = await json(req), r = parseSchedule(String(b.text || ''), Date.now()); if (!Object.keys(r.days).length) return send(res, 422, { error: 'Не знайдено «Сьогодні, дд.мм» або «Завтра, дд.мм» з інтервалами' });
       Object.assign(db.sched.days, r.days); if (r.group) db.sched.group = r.group; touch(); save(); return send(res, 200, { ok: true, days: r.days, group: db.sched.group });
     }
+    if (p === '/api/admin/summary') {
+      const ids = Object.keys(db.months).sort(), id = ids[ids.length - 1]; if (!id) return send(res, 200, { none: true });
+      const d = db.months[id], full = ids.filter(k => !db.months[k].bal).pop(), fd = full && db.months[full], list = [];
+      let debt = 0, sum = 0;
+      for (const x of d.apts) { if (x.f === 'off') continue; const bal = d.bal ? x.b : x.r, fx = fd && fd.apts.find(z => z.a === x.a), chg = fx ? fx.t : 0, st = bal < 0 ? 'debt' : (chg > 0 && bal < chg * 0.5) ? 'low' : 'ok'; if (bal < 0) debt += bal; sum += bal; list.push({ a: x.a, bal: Math.round(bal), chg: Math.round(chg), st }); }
+      list.sort((p1, q) => p1.bal - q.bal);
+      return send(res, 200, { title: d.title, bal: !!d.bal, list, debt: Math.round(debt), sum: Math.round(sum), nDebt: list.filter(x => x.st === 'debt').length, nLow: list.filter(x => x.st === 'low').length, pins: Object.keys(db.pins).length, apts: Object.keys(db.apts).length });
+    }
+    if (p === '/api/admin/logins') return send(res, 200, { list: db.logins.slice(-100).reverse() });
+    if (p === '/api/admin/backup') { const name = 'svitlo-backup-' + dstr(Date.now()) + '.json'; res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="' + name + '"', 'cache-control': 'no-store' }); return res.end(JSON.stringify(db)); }
+    if (p === '/api/admin/restore' && M === 'POST') {
+      const n = await json(req, 60e6);
+      if (!n || typeof n.apts !== 'object' || typeof n.months !== 'object' || typeof n.pins !== 'object' || !Array.isArray(n.periods)) return send(res, 400, { error: 'Це не схоже на резервну копію Світла' });
+      try { fs.copyFileSync(DBF, DBF + '.bak'); } catch (_) {}
+      for (const k of Object.keys(db)) delete db[k]; Object.assign(db, { dev: {}, events: [], hist: [], histH: [], vlog: [], logins: [], sched: { group: '15.1', days: {} }, mode: 'unknown', modeSince: Date.now(), lastIngest: 0 }, n);
+      for (const k of Object.keys(vopen)) delete vopen[k]; for (const e of db.vlog) if (e.e == null) vopen[e.src + 'ABC'.indexOf(e.ph)] = e;
+      touch(); save(); return send(res, 200, { ok: true, apts: Object.keys(db.apts).length, months: Object.keys(db.months).length });
+    }
+    if (p === '/api/admin/apt' && M === 'POST') {
+      const b = await json(req), a = String(b.a || '').trim(); if (!/^\d{1,3}\/\d{1,3}$/.test(a)) return send(res, 400, { error: 'Номер у форматі 8/12' });
+      const ids = Object.keys(db.months).sort(), last = db.months[ids[ids.length - 1]];
+      if (b.del) {
+        if (!db.apts[a]) return send(res, 404, { error: 'Такої квартири немає' });
+        delete db.apts[a]; delete db.pins[a]; if (last) { last.apts = last.apts.filter(x => x.a !== a); last.apts.forEach((x, i) => { x.n = i + 1; }); }
+        touch(); save(); return send(res, 200, { ok: true, removed: a });
+      }
+      if (db.apts[a]) return send(res, 409, { error: 'Така квартира вже є' });
+      db.apts[a] = { city0: 0, gen0: 0, c: 0, g: 0, d: {}, m: {} };
+      if (last && !last.apts.some(x => x.a === a)) { last.apts.push({ n: last.apts.length + 1, a, f: '', s: 0, b: 0, e: 0, c: 0, m: 0, o: 0, t: 0, r: 0 }); last.apts.sort((p1, q) => cmpA(p1.a, q.a)); last.apts.forEach((x, i) => { x.n = i + 1; }); }
+      touch(); save(); return send(res, 200, { ok: true, added: a });
+    }
     if (p === '/api/admin/pins' && M === 'POST') {
       const b = await json(req), out = {};
-      for (const a of Object.keys(db.apts).sort(cmpA)) if (b.reset || !db.pins[a]) { const pin = String(crypto.randomInt(100000, 1000000)), salt = crypto.randomBytes(8).toString('hex'); db.pins[a] = { salt, hash: pinHash(pin, salt) }; out[a] = pin; }
+      for (const a of Object.keys(db.apts).sort(cmpA)) if (b.only ? a === b.only : (b.reset || !db.pins[a])) { const pin = String(crypto.randomInt(100000, 1000000)), salt = crypto.randomBytes(8).toString('hex'); db.pins[a] = { salt, hash: pinHash(pin, salt) }; out[a] = pin; }
       touch(); save(); return send(res, 200, { pins: out });
     }
   }
@@ -326,7 +418,7 @@ async function autoSched() {
 function tick() {
   const now = Date.now(); setMode(evalMode(now), now);
   { const src = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, last = db.hist[db.hist.length - 1];
-    if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
+    if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }
   const old = dstr(now - 3 * 864e5); for (const k of Object.keys(db.sched.days)) if (k < old) { delete db.sched.days[k]; touch(); }
   save();

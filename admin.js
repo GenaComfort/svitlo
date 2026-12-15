@@ -39,6 +39,8 @@ function render() {
 <div class="row"><span>PIN-кодів видано</span><b>${info.pins}</b></div>
 ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчики не зможуть передавати дані.</p>'}${info.demo ? '<p class="cap">Увімкнено DEMO: дані імітуються.</p>' : ''}</section>
 
+<section class="c"><div class="ch">Зведення по будинку</div><div id="sumbox"><p class="cap">Завантаження…</p></div></section>
+
 <section class="c"><div class="ch">1. Розрахунок за місяць (PDF)</div>
 <p class="cap" style="margin:6px 0 10px">Завантажте PDF у тому ж форматі, що й «Расчёт за ноябрь 2026». Спочатку ви побачите, що розпізнано, і підтвердите запис.</p>
 <input id="pdf" type="file" accept="application/pdf" aria-label="PDF розрахунку"><p id="m-pdf" class="err"></p><div id="prev"></div></section>
@@ -54,7 +56,17 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
 
 <section class="c"><div class="ch">4. Редагувати дані місяця вручну</div>
 <p class="cap" style="margin:6px 0 10px">Відкрийте вже завантажений місяць, виправте числа й збережіть. «Споживання», «Всього» та «Залишок» рахуються самі: споживання = кінець − початок, всього = за місяць + інші, залишок = баланс − всього.</p>
-<div class="stack"><select id="edm" aria-label="Місяць" style="font:inherit;min-height:44px;border:1px solid var(--bd);border-radius:12px;background:var(--card);color:inherit;padding:8px 12px">${info.months.length ? info.months.slice().reverse().map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('') : '<option value="">немає місяців</option>'}</select><button class="btn alt" id="edopen">Відкрити для редагування</button></div><p id="m-ed" class="err"></p><div id="edbox"></div></section>`;
+<div class="stack"><select id="edm" aria-label="Місяць" style="font:inherit;min-height:44px;border:1px solid var(--bd);border-radius:12px;background:var(--card);color:inherit;padding:8px 12px">${info.months.length ? info.months.slice().reverse().map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('') : '<option value="">немає місяців</option>'}</select><button class="btn alt" id="edopen">Відкрити для редагування</button></div><p id="m-ed" class="err"></p><div id="edbox"></div></section>
+
+<section class="c"><div class="ch">5. Квартири: додати або видалити</div>
+<p class="cap" style="margin:6px 0 10px">Нова квартира додається з нульовими даними в останній місяць. Видалення прибирає квартиру, її PIN і рядок в останньому місяці (старі місяці не змінюються).</p>
+<div class="stack"><input id="aptn" placeholder="Номер, наприклад 8/12" aria-label="Номер квартири"><div class="two"><button class="btn" id="aptadd">Додати</button><button class="btn alt" id="aptdel">Видалити</button></div></div><p id="m-apt" class="err"></p></section>
+
+<section class="c"><div class="ch">6. Резервна копія</div>
+<p class="cap" style="margin:6px 0 10px">Усі дані одним файлом: квартири, місяці, PIN-коди, історія. Зберігайте файл у себе. Відновлення замінює всі поточні дані (попередня версія на сервері лишається як db.json.bak).</p>
+<div class="stack"><a class="btn" href="/api/admin/backup" download>Завантажити резервну копію</a><input id="rest" type="file" accept="application/json" aria-label="Файл копії"><button class="btn alt" id="restgo">Відновити з файлу</button></div><p id="m-rest" class="err"></p></section>
+
+<section class="c"><div class="ch">7. Журнал входів</div><div id="logbox"><p class="cap">Завантаження…</p></div></section>`;
   $('out').onclick = async e => { e.preventDefault(); await post('/api/logout'); info = null; render(); };
   $('pdf').onchange = onPdf;
   if ($('autogo')) $('autogo').onclick = async () => { try { await post('/api/admin/autosched'); } catch (e) {} await refresh(); };
@@ -64,14 +76,45 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
     try {
       const r = await post('/api/admin/pins', { reset }), ks = Object.keys(r.pins);
       $('pins').innerHTML = ks.length ? `<table class="t"><tr><th>Квартира</th><th>PIN</th></tr>${ks.map(k => `<tr><td>${esc(k)}</td><td><b>${esc(r.pins[k])}</b></td></tr>`).join('')}</table><p class="cap">Збережіть цей список зараз: повторно коди не показуються.</p><button class="btn alt" onclick="window.print()">Друк</button>` : '';
-      say('pin', ks.length ? 'Видано кодів: ' + ks.length : 'Нових кодів немає: усі квартири вже мають PIN');
+      if (ks.length) $('pins').insertAdjacentHTML('beforeend', '<div class="stack noprint" style="margin-top:8px"><button class="btn" id="pprint">Друк</button><button class="btn alt" id="pcopy">Скопіювати списком</button></div>');
+      if (ks.length) { $('pprint').onclick = () => { document.body.classList.add('pp'); window.print(); setTimeout(() => document.body.classList.remove('pp'), 800); }; $('pcopy').onclick = async () => { try { await navigator.clipboard.writeText(ks.map(k => k + '\t' + r.pins[k]).join('\n')); say('pin', 'Скопійовано'); } catch (_) { say('pin', 'Не вдалося скопіювати', 1); } }; }
+      if (!ks.length) say('pin', 'Нових кодів немає: усі квартири вже мають PIN');
     } catch (e) { say('pin', e.message, 1); }
   };
   $('edopen').onclick = openEd;
+  loadSum(); loadLogs();
+  $('aptadd').onclick = () => aptOp(false); $('aptdel').onclick = () => aptOp(true);
+  $('restgo').onclick = async () => {
+    const f = $('rest').files[0]; if (!f) return say('rest', 'Оберіть файл копії', 1);
+    if (!confirm('Усі поточні дані буде замінено даними з файлу. Продовжити?')) return;
+    try { const r = await api('/api/admin/restore', { method: 'POST', headers: { 'content-type': 'application/json' }, body: await f.text() }); await refresh(); say('rest', 'Відновлено: квартир ' + r.apts + ', місяців ' + r.months); } catch (e) { say('rest', e.message, 1); }
+  };
   $('pinnew').onclick = pins(false); $('pinall').onclick = pins(true);
   if (pending) showPrev();
 }
 
+async function loadSum() {
+  const b = $('sumbox'); if (!b) return;
+  try {
+    const r = await api('/api/admin/summary');
+    if (r.none) { b.innerHTML = '<p class="cap">Ще немає завантажених місяців.</p>'; return; }
+    const bad = r.list.filter(x => x.st !== 'ok'), T = { debt: 'мінус', low: 'низький' };
+    b.innerHTML = `<div class="row"><span>Документ</span><b>${esc(r.title)}${r.bal ? ' (баланси)' : ''}</b></div><div class="row"><span>Квартир у мінусі</span><b class="${r.nDebt ? 'up' : ''}">${r.nDebt}</b></div><div class="row"><span>Загальний борг</span><b class="${r.debt ? 'up' : ''}">${nf(r.debt)} грн</b></div><div class="row"><span>Низький баланс (менше половини місячного)</span><b>${r.nLow}</b></div><div class="row"><span>Сума всіх балансів</span><b>${nf(r.sum)} грн</b></div>
+${bad.length ? `<table class="t" style="margin-top:8px"><tr><th>Кв.</th><th>Баланс, грн</th><th>Місячний</th><th></th></tr>${bad.map(x => `<tr><td><b>${esc(x.a)}</b></td><td class="${x.st === 'debt' ? 'up' : ''}">${nf(x.bal)}</td><td>${nf(x.chg)}</td><td>${T[x.st]}</td></tr>`).join('')}</table>` : '<p class="okt">Мінусових і низьких балансів немає.</p>'}`;
+  } catch (e) { b.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+}
+async function loadLogs() {
+  const b = $('logbox'); if (!b) return;
+  try {
+    const r = await api('/api/admin/logins');
+    b.innerHTML = r.list.length ? `<table class="t"><tr><th>Час</th><th>Хто</th><th>IP</th><th></th></tr>${r.list.slice(0, 40).map(x => `<tr><td>${new Date(x.ts).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' })}</td><td>${x.k === 'adm' ? 'адмін' : 'кв. ' + esc(x.a)}</td><td>${esc(x.ip)}</td><td class="${x.ok ? '' : 'up'}">${x.ok ? 'вхід' : 'помилка'}</td></tr>`).join('')}</table>` : '<p class="cap">Входів ще не було.</p>';
+  } catch (e) { b.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+}
+async function aptOp(del) {
+  const a = $('aptn').value.trim(); if (!a) return say('apt', 'Введіть номер квартири', 1);
+  if (del && !confirm('Видалити квартиру ' + a + '?')) return;
+  try { await post('/api/admin/apt', { a, del }); $('aptn').value = ''; await refresh(); say('apt', del ? 'Видалено: ' + a : 'Додано: ' + a); } catch (e) { say('apt', e.message, 1); }
+}
 async function onPdf(e) {
   const f = e.target.files[0]; if (!f) return; say('pdf', 'Читаю…'); $('m-pdf').className = 'okt';
   try { pending = await api('/api/admin/pdf', { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: f }); say('pdf', ''); showPrev(); }

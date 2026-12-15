@@ -1,7 +1,7 @@
 'use strict';
 // Світло: клієнт. Дані беремо з /api/state (кожні 15 с) та /api/finance (за PIN-кодом квартири).
 const $ = id => document.getElementById(id), dlg = $('dlg');
-const S = { view: 'home', per: 'month', apt: null, st: null, at: 0, fin: null, finS: 'idle', err: 0, pinErr: 0, auth: true, list: [], lpin: '' };
+const S = { view: 'home', per: 'month', cp: 'day', apt: null, st: null, at: 0, fin: null, finS: 'idle', err: 0, pinErr: 0, auth: true, list: [], lpin: '' };
 try { S.apt = localStorage.getItem('apt') || null; } catch (_) {}
 
 const P = { sys: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>', bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01"/>', cc: '<rect x="3" y="5" width="15" height="15" rx="3"/><path d="M8 3v4M13 3v4M3 10h15"/><circle cx="17" cy="17" r="4.5"/><path d="M17 15v2l1.2 1"/>', meter: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h4"/>', pylon: '<path d="M12 3l-5 18M12 3l5 18M8.5 9h7M7.5 14h9M9 9l6 5M15 9l-6 5M9 3h6"/>', gen: '<rect x="3" y="7" width="18" height="11" rx="2.5"/><path d="M12 9.5l-2.5 3.5h4L11 16.5M6 18v2M18 18v2"/>', chart: '<path d="M5 20V11M12 20V5M19 20v-7"/>', stats: '<path d="M5 20V11M12 20V5M19 20v-7"/>', home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>', all: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-5h4v5"/>', fin: '<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', drop: '<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/>', chev: '<path d="M9 6l6 6-6 6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', users: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 3-6 6-6s6 2.5 6 6M16 11a3 3 0 0 0 0-6M17 14c2.5.5 4 2.5 4 6"/>' };
@@ -12,6 +12,11 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const nf = n => { n = Math.round(+n) || 0; return (n < 0 ? '−' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); };
 const f1 = n => (+n || 0).toFixed(1).replace('.', ',');
 const f2 = n => (+n || 0).toFixed(2).replace('.', ',');
+const dpct = (a, b) => (b ? Math.round((a / b - 1) * 100) : 0);
+const dl = (a, b) => { const d = dpct(a, b); return `<span class="${d > 0 ? 'up' : 'dn'}">${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)}%</span>`; };
+const wdn = ts => new Intl.DateTimeFormat('uk-UA', { timeZone: S.st ? S.st.now.tz : 'Europe/Kyiv', weekday: 'long' }).format(ts);
+const dmH = ts => new Intl.DateTimeFormat('uk-UA', { timeZone: S.st ? S.st.now.tz : 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts);
+const dmo = ts => new Intl.DateTimeFormat('uk-UA', { timeZone: S.st ? S.st.now.tz : 'Europe/Kyiv', day: '2-digit', month: '2-digit' }).format(ts);
 const fk = n => (+n >= 100 ? nf(n) : f1(n));
 
 // ---------- час ----------
@@ -81,9 +86,23 @@ function home() {
   const avg = s.now.dom ? a.month / s.now.dom : 0;
   const mt = a.mc + a.mg, cp = mt ? Math.round(a.mc / mt * 100) : 0, tf = s.sys && s.sys.tariff, amp = a.cur * 1000 / (3 * 230), dd = a.today - a.yesterday, ddp = a.yesterday ? Math.round(dd / a.yesterday * 100) : 0;
   const wmax = Math.max(1, ...week.map(w => w.v)), dmb = demo ? '<i class="dm">демо</i>' : '';
-  const extra = `<div class="two"><div class="c mini2"><div class="ch">${I('bolt', 17)}<span class="cap" style="font-size:12.5px">Струм на фазу</span>${dmb}</div><div class="n">≈ ${f1(amp)} <u>А</u></div><div class="cap">на кожній із 3 фаз, при 230 В</div></div><div class="c mini2"><div class="ch">${I('stats', 17)}<span class="cap" style="font-size:12.5px">Пік сьогодні</span>${dmb}</div><div class="n">${a.pk ? f1(a.pk) : '—'} <u>кВт</u></div><div class="cap">${a.pk ? 'найбільше навантаження' : 'ще немає даних'}</div></div></div>
+  const pmv = demo ? 190 : (s.history[0] ? s.history[0].gen + s.history[0].city : 0), cd = demo ? { lw: 12.6, y1: 13.4, y8: 11.9 } : (s.cmpD || { lw: 0, y1: 0, y8: 0 });
+  const tfv = tf || (demo ? 25 : 0), bd = [];
+  if (houseAvg && (a.month || demo)) bd.push([vs <= 0 ? 'ok' : 'warn', `на ${Math.abs(Math.round(vs))}% ${vs <= 0 ? 'менше' : 'більше'} за середнє по будинку`]);
+  if (pmv && fc) { const d = dpct(fc, pmv); bd.push([d <= 0 ? 'ok' : 'warn', `${d <= 0 ? '−' : '+'}${Math.abs(d)}% до минулого місяця (прогноз)`]); }
+  const wT = wdn(s.now.ts), wY = wdn(s.now.ts - 864e5);
+  const cmpC = `<section class="c"><div class="ch">${I('chart')}<span>Порівняння</span>${dmb}</div>
+<div class="row"><span>Сьогодні, ${esc(wT)}</span><b>${f1(a.today)} кВт·год</b></div>
+<div class="row"><span>${esc(wT[0].toUpperCase() + wT.slice(1))} минулого тижня</span><b>${f1(cd.lw)} кВт·год</b></div>
+<div class="row"><span>Вчора, ${esc(wY)}</span><b>${f1(cd.y1)} кВт·год ${cd.y8 ? dl(cd.y1, cd.y8) : ''}</b></div>
+<div class="row"><span>${esc(wY[0].toUpperCase() + wY.slice(1))} тиждень тому</span><b>${f1(cd.y8)} кВт·год</b></div>
+<div class="row"><span>Минулий місяць</span><b>${pmv ? nf(pmv) + ' кВт·год' : '—'}</b></div>
+<div class="row"><span>Цей місяць, прогноз</span><b>${nf(fc)} кВт·год ${pmv ? dl(fc, pmv) : ''}</b></div></section>`;
+  const costC = tfv ? `<div class="two"><div class="c mini2"><div class="ch">${I('fin', 17)}<span class="cap" style="font-size:12.5px">Вартість сьогодні</span>${dmb}</div><div class="n">≈ ${nf(a.today * tfv)} <u>грн</u></div><div class="cap">${f2(tfv)} грн за кВт·год</div></div><div class="c mini2"><div class="ch">${I('fin', 17)}<span class="cap" style="font-size:12.5px">Вартість за місяць</span>${dmb}</div><div class="n">≈ ${nf(a.month * tfv)} <u>грн</u></div><div class="cap">без холостого ходу</div></div></div>` : '';
+  const extra = (bd.length ? `<div class="bd">${bd.map(b => `<span class="bg ${b[0]}">${b[1]}</span>`).join('')}</div>` : '') + costC + `<div class="two"><div class="c mini2"><div class="ch">${I('bolt', 17)}<span class="cap" style="font-size:12.5px">Струм на фазу</span>${dmb}</div><div class="n">≈ ${f1(amp)} <u>А</u></div><div class="cap">на кожній із 3 фаз, при 230 В</div></div><div class="c mini2"><div class="ch">${I('stats', 17)}<span class="cap" style="font-size:12.5px">Пік сьогодні</span>${dmb}</div><div class="n">${a.pk ? f1(a.pk) : '—'} <u>кВт</u></div><div class="cap">${a.pk ? 'найбільше навантаження' : 'ще немає даних'}</div></div></div>
 <div class="two"><div class="c mini2"><div class="ch">${I('cal', 17)}<span class="cap" style="font-size:12.5px">Прогноз на місяць</span>${dmb}</div><div class="n">≈ ${nf(fc)} <u>кВт·год</u></div><div class="cap">за темпом ${nf(avg)} на день</div></div><div class="c mini2"><div class="ch">${I('chart', 17)}<span class="cap" style="font-size:12.5px">До вчора</span>${dmb}</div><div class="n ${dd > 0 ? 'up' : 'dn'}">${dd > 0 ? '+' : ''}${ddp}<u>%</u></div><div class="cap">${dd > 0 ? 'більше' : 'менше'}, ніж учора</div></div></div>
 <section class="c"><div class="ch">${I('users')}<span>Ваше місце в будинку</span>${dmb}</div><div class="tri"><div><div class="cap">Місце за місяць</div><b>${rank} <u>з ${cnt}</u></b></div><div><div class="cap">Частка будинку</div><b>${f1(share)} <u>%</u></b></div><div><div class="cap">До середнього</div><b class="${vs > 0 ? 'up' : 'dn'}">${vs > 0 ? '+' : ''}${Math.round(vs)} <u>%</u></b></div></div><div class="bar"><i style="width:${Math.min(100, share * 4)}%"></i></div><div class="cap" style="margin-top:6px">Середнє по будинку ${nf(houseAvg)} кВт·год за місяць</div></section>
+${cmpC}
 <section class="c"><div class="ch">${I('meter')}<span>Місто й генератор цього місяця</span>${dmb}</div><div class="split"><i style="width:${cp}%;background:var(--ok-dot)"></i><i style="width:${100 - cp}%;background:var(--gen-dot)"></i></div><div class="rd"><i class="dt" style="background:var(--ok-dot)"></i><div><b>Місто</b><div class="cap">${cp}% місяця</div></div><strong>${nf(a.mc)} <u>кВт·год</u></strong></div><div class="rd"><i class="dt" style="background:var(--gen-dot)"></i><div><b>Генератор</b><div class="cap">${100 - cp}% місяця${tf ? ' · ≈ ' + nf(a.mg * tf) + ' грн' : ''}</div></div><strong>${nf(a.mg)} <u>кВт·год</u></strong></div></section>
 <section class="c"><div class="ch">${I('chart')}<span>Останні 7 днів</span>${dmb}<span class="cap" style="margin-left:auto">кВт·год</span></div><div class="wk">${week.map(w => `<div><b>${f1(w.v)}</b><span style="height:${Math.max(4, w.v / wmax * 70)}px"><i style="height:${w.v ? Math.round(w.g / w.v * 100) : 0}%"></i></span><em>${esc(w.d)}</em></div>`).join('')}</div><div class="cap" style="margin-top:8px"><i class="lg" style="background:var(--ok-dot)"></i>місто <i class="lg" style="background:var(--gen-dot);margin-left:10px"></i>генератор</div></section>`;
   const volt = s.voltage.length ? s.voltage : [null, null, null];
@@ -100,7 +119,9 @@ function all() {
   const s = S.st; if (!s) return loading();
   const h = s.house, rows = s.apts.slice().sort((p, q) => (q.a === S.apt) - (p.a === S.apt)).map(x => { const own = x.a === S.apt;
     return `<div class="c rw${own ? ' own' : ''}"><div><b>Кв. ${esc(x.a)}${own ? '<em>ви</em>' : ''}</b><div class="cap">сьогодні ${fk(x.today)} · цей місяць ${nf(x.month)}</div></div><div class="r"><div class="cap">поточне</div><b>${f1(x.cur)} кВт</b></div></div>`; }).join('');
-  return head('Усі квартири', `${s.apts.length} квартир · споживання в кВт`) + statusCard() +
+  const act = s.apts.filter(x => x.month > 0), mk5 = (t, ic, l) => `<section class="c"><div class="ch">${I(ic)}<span>${t}</span></div>${l.map((x, i) => `<div class="row${x.a === S.apt ? ' me' : ''}"><span class="rl"><i class="no">${i + 1}</i>Кв. ${esc(x.a)}${x.a === S.apt ? ' <em class="you">ви</em>' : ''}</span><b>${nf(x.month)} кВт·год</b></div>`).join('')}</section>`;
+  const rating = act.length >= 6 ? mk5('Топ-5 споживачів місяця', 'bolt', act.slice().sort((p, q) => q.month - p.month).slice(0, 5)) + mk5('Топ-5 найекономніших', 'drop', act.slice().sort((p, q) => p.month - q.month).slice(0, 5)) : '<div class="note">Рейтинг з’явиться, коли датчики квартир передаватимуть дані.</div>';
+  return head('Усі квартири', `${s.apts.length} квартир · споживання в кВт`) + statusCard() + rating +
     `<section class="c cur"><div class="ch">${I('users')}<span>Увесь будинок</span></div><div class="tri"><div><div class="cap">Поточне</div><b>${f1(h.cur)} <u>кВт</u></b></div><div><div class="cap">За сьогодні</div><b>${nf(h.today)} <u>кВт</u></b></div><div><div class="cap">Цього місяця</div><b>${nf(h.month)} <u>кВт</u></b></div></div><div class="ld"><div class="top"><span class="cap">Завантаження генератора · ${nf(s.genNom || 260)} кВт</span><b>${h.load}%</b></div><div class="bar"><i style="width:${h.load}%"></i></div></div></section>${rows || '<div class="note">Квартир ще немає.</div>'}`;
 }
 
@@ -113,32 +134,76 @@ function sys() {
   const tot = y.phases.reduce((q, x) => q + x.a, 0);
   const ph = `<section class="c"><div class="ch">${I('stats')}<span>Фази</span>${dm(y.demo)}</div><div class="ph">${y.phases.map((x, i) => `<div class="pc"><div class="cap">L${i + 1}</div><b>${f1(x.v)}<u> В</u></b><b>${f1(x.a)}<u> А</u></b><div class="cap">${f2(x.kw)} кВт</div><div class="bar"><i style="width:${Math.min(100, x.pct)}%"></i></div><div class="cap">${x.pct}% струму · ${x.kpct}% потужності</div></div>`).join('')}</div>
 ${[['Сумарний струм', f1(tot) + ' А'], ['Частота', y.freq == null ? '—' : f2(y.freq) + ' Гц'], ['cos φ', y.pf == null ? '—' : f2(y.pf)]].map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</section>`;
-  const H = y.hist, now = s.now.ts, t0 = now - 864e5, mx = Math.max(1, ...H.map(h => h.p)) * 1.1, X = t => 10 + (t - t0) / 864e5 * 300, Y = p => 100 - p / mx * 90;
-  let bands = '', line = '';
-  H.forEach((h, i) => { const n = H[i + 1], x1 = X(h.t), x2 = n ? X(n.t) : X(now); bands += `<rect x="${x1.toFixed(1)}" y="8" width="${Math.max(0, x2 - x1 + 0.6).toFixed(1)}" height="92" fill="${h.m === 'gen' ? 'var(--gen-dot)' : 'var(--ok-dot)'}" opacity=".18"/>`; line += (i ? 'L' : 'M') + x1.toFixed(1) + ' ' + Y(h.p).toFixed(1); });
-  const pv = H.map(h => h.p), avg = pv.length ? pv.reduce((q, x) => q + x, 0) / pv.length : 0;
-  const chart = `<section class="c"><div class="ch">${I('clock')}<span>Потужність за добу</span>${dm(y.hDemo)}</div><svg viewBox="0 0 320 118" class="gr" role="img" aria-label="Графік потужності за добу">${bands}<path d="${line}" fill="none" stroke="var(--tx)" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 100H310" stroke="var(--line)"/>${[0, 6, 12, 18, 24].map((h, i) => `<text x="${10 + i * 75}" y="115" font-size="8.5" fill="var(--mu)" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}">${i === 4 ? 'зараз' : '−' + (24 - h) + ' г'}</text>`).join('')}</svg>
-<div class="tri"><div><div class="cap">Максимум</div><b>${f1(Math.max(0, ...pv))} <u>кВт</u></b></div><div><div class="cap">Середнє</div><b>${f1(avg)} <u>кВт</u></b></div><div><div class="cap">Мінімум</div><b>${f1(pv.length ? Math.min(...pv) : 0)} <u>кВт</u></b></div></div><div class="cap" style="margin-top:8px"><i class="lg" style="background:var(--ok-dot)"></i>місто <i class="lg" style="background:var(--gen-dot);margin-left:10px"></i>генератор</div></section>`;
+  const now = s.now.ts, cpS = S.cp, dmx = dm(y.hDemo);
+  const segC = `<div class="seg" style="margin:8px 0 4px">${[['day', 'Доба'], ['cmp', 'Вчора'], ['week', 'Тиждень'], ['month', 'Місяць']].map(([k, l]) => `<button class="${k === cpS ? 'on' : ''}" data-a="cp" data-v="${k}">${l}</button>`).join('')}</div>`;
+  const stat3 = pv => `<div class="tri"><div><div class="cap">Максимум</div><b>${f1(pv.length ? Math.max(...pv) : 0)} <u>кВт</u></b></div><div><div class="cap">Середнє</div><b>${f1(pv.length ? pv.reduce((q, x) => q + x, 0) / pv.length : 0)} <u>кВт</u></b></div><div><div class="cap">Мінімум</div><b>${f1(pv.length ? Math.min(...pv) : 0)} <u>кВт</u></b></div></div>`;
+  const axis = (labs) => labs.map(([x, t, an]) => `<text x="${x}" y="115" font-size="8.5" fill="var(--mu)" text-anchor="${an || 'middle'}">${t}</text>`).join('');
+  let svg = '', body = '', leg = '<i class="lg" style="background:var(--ok-dot)"></i>місто <i class="lg" style="background:var(--gen-dot);margin-left:10px"></i>генератор';
+  if (cpS === 'day') {
+    const H = y.hist, t0 = now - 864e5, mx = Math.max(1, ...H.map(h => h.p)) * 1.1, X = t => 10 + (t - t0) / 864e5 * 300, Y = p => 100 - p / mx * 90;
+    let bands = '', line = '';
+    H.forEach((h, i) => { const n = H[i + 1], x1 = X(h.t), x2 = n ? X(n.t) : X(now); bands += `<rect x="${x1.toFixed(1)}" y="8" width="${Math.max(0, x2 - x1 + 0.6).toFixed(1)}" height="92" fill="${h.m === 'gen' ? 'var(--gen-dot)' : 'var(--ok-dot)'}" opacity=".18"/>`; line += (i ? 'L' : 'M') + x1.toFixed(1) + ' ' + Y(h.p).toFixed(1); });
+    svg = bands + `<path d="${line}" fill="none" stroke="var(--tx)" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 100H310" stroke="var(--line)"/>` + axis([0, 6, 12, 18, 24].map((h, i) => [10 + i * 75, i === 4 ? 'зараз' : '−' + (24 - h) + ' г', i === 0 ? 'start' : i === 4 ? 'end' : 'middle']));
+    body = stat3(H.map(h => h.p));
+  } else if (cpS === 'cmp') {
+    const T = y.cmp.t, Yd = y.cmp.y, mx = Math.max(1, ...T.map(p => p[1]), ...Yd.map(p => p[1])) * 1.1, X = h => 10 + h / 24 * 300, Yy = p => 100 - p / mx * 90, path = L => L.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Yy(p[1]).toFixed(1)).join('');
+    svg = `<path d="M10 100H310" stroke="var(--line)"/><path d="${path(Yd)}" fill="none" stroke="var(--mu)" stroke-width="1.4" stroke-dasharray="4 3" stroke-linejoin="round"/><path d="${path(T)}" fill="none" stroke="var(--tx)" stroke-width="1.8" stroke-linejoin="round"/>` + axis([0, 6, 12, 18, 24].map((h, i) => [10 + i * 75, h + ':00', i === 0 ? 'start' : i === 4 ? 'end' : 'middle']));
+    const hc = T.length ? T[T.length - 1][0] : 0, avT = T.length ? T.reduce((q, p) => q + p[1], 0) / T.length : 0, yy = Yd.filter(p => p[0] <= hc), avY = yy.length ? yy.reduce((q, p) => q + p[1], 0) / yy.length : 0;
+    body = `<div class="tri"><div><div class="cap">Сьогодні, середнє</div><b>${f1(avT)} <u>кВт</u></b></div><div><div class="cap">Вчора до цієї години</div><b>${f1(avY)} <u>кВт</u></b></div><div><div class="cap">Різниця</div><b>${avY ? dl(avT, avY) : '—'}</b></div></div>`;
+    leg = '<i class="lg" style="background:var(--tx)"></i>сьогодні <i class="lg" style="background:var(--mu);margin-left:10px"></i>вчора';
+  } else if (cpS === 'week') {
+    const W = y.wk, vals = W.filter(v => v != null), mx = Math.max(1, ...vals) * 1.1, X = i => 10 + i / 167 * 300, Yy = p => 100 - p / mx * 90; let path = '', pen = false;
+    W.forEach((v, i) => { if (v == null) { pen = false; return; } path += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Yy(v).toFixed(1); pen = true; });
+    svg = [0, 24, 48, 72, 96, 120, 144].map(i => `<path d="M${X(i).toFixed(1)} 8V100" stroke="var(--line)"/>`).join('') + `<path d="M10 100H310" stroke="var(--line)"/><path d="${path}" fill="none" stroke="var(--tx)" stroke-width="1.5" stroke-linejoin="round"/>` + axis([0, 24, 48, 72, 96, 120, 144].map(i => [X(i), dmo(now - (167 - i) * 36e5), i === 0 ? 'start' : 'middle']).concat([[310, 'зараз', 'end']]));
+    body = stat3(vals); leg = 'середнє по годинах';
+  } else {
+    const M = y.mo, vals = M.filter(m => m.p != null).map(m => m.p), mx = Math.max(1, ...vals) * 1.1, bw = 300 / 30;
+    svg = `<path d="M10 100H310" stroke="var(--line)"/>` + M.map((m, i) => m.p == null ? '' : `<rect x="${(10 + i * bw + 1).toFixed(1)}" y="${(100 - m.p / mx * 90).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${(m.p / mx * 90).toFixed(1)}" rx="2" fill="var(--ok-dot)" opacity=".75"/>`).join('') + axis([[10, M[0].d, 'start'], [160, M[15].d, 'middle'], [310, M[29].d, 'end']]);
+    body = stat3(vals); leg = 'середня потужність за добу';
+  }
+  const chart = `<section class="c"><div class="ch">${I('clock')}<span>Потужність</span>${dmx}</div>${segC}<svg viewBox="0 0 320 118" class="gr" role="img" aria-label="Графік потужності">${svg}</svg>${body}<div class="cap" style="margin-top:8px">${leg}</div></section>`;
+  const KN = { sag: 'Просадка', swell: 'Перенапруга', loss: 'Пропала фаза' }, vr = y.vlog.map(v => `<div class="row"><span class="rl"><i class="dt" style="background:${v.k === 'loss' ? 'var(--red)' : v.k === 'swell' ? 'var(--gen-dot)' : 'var(--ok-dot)'}"></i><span>${KN[v.k]} · фаза ${esc(v.ph)}${v.k === 'loss' ? '' : ' · ' + nf(v.v) + ' В'}<div class="cap">${v.src === 'gen' || v.src === 'generator' ? 'генератор' : 'місто'} · ${v.e ? dur((v.e - v.s) / 6e4 < 1 ? 1 : (v.e - v.s) / 6e4) : 'триває'}</div></span></span><span class="cap">${dmH(v.s)}</span></div>`).join('');
+  const vol = `<section class="c"><div class="ch">${I('bolt')}<span>Журнал напруги</span>${dm(y.vDemo)}</div><div class="cap" style="margin:2px 0 4px">Норма 207–253 В. Записуються просадки, стрибки й зникнення фази.</div>${vr}</section>`;
+  const g = y.gh, gmx = Math.max(1, ...g.days.map(x => x.min)), gH = s.hours;
+  const gen = `<section class="c"><div class="ch">${I('gen')}<span>Робота генератора</span>${dm(g.demo)}</div><div class="wk">${g.days.map(x => `<div><b>${x.min ? f1(x.min / 60) : '0'}</b><span style="height:${Math.max(4, x.min / gmx * 70)}px"><i style="height:100%"></i></span><em>${esc(x.d)}</em></div>`).join('')}</div><div class="cap" style="margin:8px 0 4px">годин за добу, останні 7 днів</div>
+${[['Сьогодні', dur(g.demo ? 95 : gH.day.gen)], ['За місяць', dur(g.demo ? 1180 : gH.month.gen)], ['Моточаси, ' + (g.last ? g.last.title.toLowerCase() : 'минулий місяць'), g.last ? nf(g.last.v) + ' год' : '—'], ['Моточаси, усього в обліку', g.all ? nf(g.all) + ' год' : '—']].map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</section>`;
   const e = y.en, t = y.tariff, gt = t ? ' · ≈ ' + nf(e.dg * t) + ' грн' : '';
   const rows = [['Сьогодні, місто', nf(e.dc) + ' кВт·год'], ['Сьогодні, генератор', nf(e.dg) + ' кВт·год' + gt], ['За місяць, місто', nf(e.mc) + ' кВт·год'], ['За місяць, генератор', nf(e.mg) + ' кВт·год' + (t ? ' · ≈ ' + nf(e.mg * t) + ' грн' : '')], ['За весь час, місто', nf(e.ac) + ' кВт·год'], ['За весь час, генератор', nf(e.ag) + ' кВт·год']];
   const mx2 = [['Тариф генератора', t ? f2(t) + ' грн/кВт·год' : '—']].concat(y.fuel ? [['Витрата палива', f1(y.fuel.lph) + ' л/мотогод'], ['Ціна літра', f2(y.fuel.price) + ' грн']] : []);
   const acc = `<section class="c"><div class="ch">${I('fin')}<span>Обліки</span>${dm(y.enDemo)}</div>${rows.concat(mx2).map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}<div class="cap" style="margin-top:8px">Вартість орієнтовна: кВт·год × кінцевий тариф останнього розрахунку.</div></section>`;
-  return head('Енергія', 'Стан вводу та споживання') + statusCard() + flow + ph + chart + acc;
+  return head('Енергія', 'Стан вводу та споживання') + statusCard() + flow + ph + chart + gen + vol + acc;
 }
 function stats() {
   const s = S.st; if (!s) return loading();
   const p = S.per, H = s.hours[p], tot = H.city + H.gen, cp = tot ? Math.round(H.city / tot * 100) : 0, gp = tot ? 100 - cp : 0, sm = p === 'day' ? ' s' : '';
-  const seg = [['day', 'День'], ['month', 'Цей місяць'], ['all', 'Весь час']].map(([k, l]) => `<button class="${k === p ? 'on' : ''}" data-a="per" data-v="${k}">${l}</button>`).join('');
+  const seg = [['day', 'День'], ['week', 'Тиждень'], ['month', 'Місяць'], ['year', 'Рік'], ['all', 'Всього']].map(([k, l]) => `<button class="${k === p ? 'on' : ''}" data-a="per" data-v="${k}">${l}</button>`).join('');
   const box = (l, v, pc, col, cls, ic) => `<section class="c"><div class="ch" style="--ic:${col}">${I(ic)}<span class="cap" style="font-size:12.5px">${l}</span></div><div class="n ${cls}${sm}">${dur(v)}</div><div class="bar"><i style="width:${pc}%;background:${col}"></i></div><div class="cap" style="margin-top:6px">${pc}% від ${dur(tot)}</div></section>`;
   let fuel; const D = s.month;
-  if (p === 'day') fuel = '<div class="note">За день паливо, гроші та вартість кВт не рахуються: вони з’являються після закриття місяця.</div>';
+  if (p === 'day' || p === 'week') fuel = '<div class="note">За день і тиждень паливо, гроші та вартість кВт не рахуються: вони з’являються після закриття місяця.</div>';
   else if (!D) fuel = '<div class="note">Паливо, гроші та вартість кВт з’являться, коли буде закрито перший місяць.</div>';
   else {
     const fr = [['Паливо витрачено', nf(D.fuelL) + ' л'], ['Витрачено на паливо', nf(D.fuelCost) + ' грн'], ['Середня ціна літра', f2(D.price) + ' грн'], ['Витрата за годину', f1(D.fuelL / D.moto) + ' л/год'], ['Вартість 1 кВт', f2(D.start) + ' грн'], ['Тариф для мешканців', f2(D.final) + ' грн']];
     fuel = `<section class="c"><div class="top"><div class="ch">${I('drop')}<span>Паливо та вартість</span></div><span class="chip">${esc(D.title.split(' ')[0])} · закрито</span></div>${fr.map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</section><div class="note">Новий місяць триває: паливо, гроші та вартість кВт з’являться, коли його буде закрито.</div>`;
   }
   const ev = s.events.length ? s.events.map(e => `<div class="row"><span class="rl"><i class="dt" style="background:${e.mode === 'city' ? 'var(--ok-dot)' : e.mode === 'gen' ? 'var(--gen-dot)' : 'var(--red)'}"></i>${esc(e.text)}</span><span class="cap">${hm(e.ts)}</span></div>`).join('') : '<div class="cap" style="padding:8px 0">Подій ще не було.</div>';
-  return head('Статистика', 'Будинок') + `<div class="seg">${seg}</div><div class="two">${box('Міське світло', H.city, cp, 'var(--ok-dot)', 'ok', 'pylon')}${box('Генератор', H.gen, gp, 'var(--gen-dot)', 'gn', 'gen')}</div>${fuel}<section class="c"><div class="ch">${I('clock')}<span>Останні події</span></div>${ev}</section>`;
+  const od = s.outs.demo, dd0 = { day: 1, week: 7, month: 30, year: 365, all: 365 }[p], O = od ? { n: Math.max(1, Math.round(dd0 * 1.1)), avg: 105, mxO: 270, mxL: 540 } : s.outs[p], dmb = od ? '<i class="dm">демо</i>' : '';
+  const outC = `<section class="c"><div class="ch">${I('clock')}<span>Відключення</span>${dmb}</div><div class="two" style="margin-top:8px"><div><div class="cap">Кількість</div><b class="n">${O.n}</b></div><div><div class="cap">Середня тривалість</div><b class="n">${O.n ? dur(O.avg) : '—'}</b></div></div><div class="two" style="margin-top:12px"><div><div class="cap">Найдовше без світла</div><b class="n">${O.n ? dur(O.mxO) : '—'}</b></div><div><div class="cap">Найдовше зі світлом</div><b class="n">${O.mxL ? dur(O.mxL) : '—'}</b></div></div></section>`;
+  const F = s.fin || { pay: [], cmp: [] }, pm = F.pay.slice().reverse().find(x => x.pay != null), lastP = F.pay[F.pay.length - 1];
+  const moneyC = pm ? `<section class="c"><div class="ch">${I('fin')}<span>Гроші · ${esc(pm.title)}</span></div>${[['Внесено жильцями', nf(pm.pay) + ' грн'], ['Витрачено на паливо', nf(pm.fuel) + ' грн'], ['Інші витрати', nf(pm.other) + ' грн'], ['Різниця', nf(pm.pay - pm.fuel - pm.other) + ' грн']].map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}<div class="cap" style="margin-top:8px">Внесено — це зростання балансів між розрахунком і наступним документом з балансами.${lastP && lastP.pay == null ? ' Для ' + esc(lastP.title.toLowerCase()) + ' ще немає наступного документа.' : ''}</div></section>` : '<div class="note">Внески жильців з’являться, коли буде завантажено наступний документ балансів після розрахунку.</div>';
+  const CM = F.cmp.slice().reverse(), cmpC = CM.length ? `<section class="c"><div class="ch">${I('chart')}<span>Порівняння місяців</span></div>${CM.map((m, i) => { const q = CM[i + 1], d = (a, b) => (q ? ' ' + dl(a, b) : ''); return `<div class="mrow"><b>${esc(m.title)}</b><div class="cap">${nf(m.c)} кВт·год${d(m.c, q && q.c)} · паливо ${nf(m.fuelCost)} грн${d(m.fuelCost, q && q.fuelCost)} · ${nf(m.moto)} мотогод${d(m.moto, q && q.moto)} · ${f2(m.final)} грн/кВт·год${d(m.final, q && q.final)}</div></div>`; }).join('')}</section>` : '';
+  return head('Статистика', 'Будинок') + `<div class="seg">${seg}</div><div class="two">${box('Міське світло', H.city, cp, 'var(--ok-dot)', 'ok', 'pylon')}${box('Генератор', H.gen, gp, 'var(--gen-dot)', 'gn', 'gen')}</div>${outC}${fuel}${moneyC}${cmpC}<section class="c"><div class="ch">${I('clock')}<span>Останні події</span></div>${ev}</section>`;
+}
+function finExtra() {
+  const F = S.fin, H = F.hist || [], br = F.br; let out = '';
+  if (H.length) {
+    const pmx = Math.max(0, ...H.map(h => h.b)), nmx = Math.max(0, ...H.map(h => -h.b)), tot = Math.max(1, pmx + nmx), w = 300 / H.length, sc = 76 / tot, base = 20 + pmx * sc + (nmx ? 0 : 0);
+    out += `<section class="c"><div class="ch">${I('chart')}<span>Баланс по місяцях</span></div><svg viewBox="0 0 320 130" class="gr" role="img" aria-label="Баланс по місяцях"><path d="M10 ${base}H310" stroke="var(--line)"/>${H.map((h, i) => { const hh = Math.max(2, Math.abs(h.b) * sc), x = 10 + i * w + w * 0.18, bw = w * 0.64, neg = h.b < 0, lab = h.end ? 'після' : h.title.slice(0, 3); return `<rect x="${x.toFixed(1)}" y="${neg ? base : (base - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="3" fill="${neg ? 'var(--red)' : 'var(--ok-dot)'}" opacity="${h.end ? '.45' : '.85'}"/><text x="${(x + bw / 2).toFixed(1)}" y="${neg ? (base + hh + 10).toFixed(1) : (base - hh - 4).toFixed(1)}" font-size="8.5" font-weight="700" fill="var(--tx)" text-anchor="middle">${(h.b / 1000).toFixed(1).replace('.', ',')}к</text><text x="${(x + bw / 2).toFixed(1)}" y="124" font-size="8.5" fill="var(--mu)" text-anchor="middle">${esc(lab)}</text>`; }).join('')}</svg><div class="cap">Баланс на початок кожного місяця, грн${H.some(h => h.end) ? '; світла смуга — після розрахунку' : ''}.</div></section>`;
+  }
+  if (br && br.t > 0) {
+    const P3 = [['За електроенергію', br.el, 'var(--ok-dot)'], ['Холостий хід', br.idle, 'var(--gen-dot)'], ['Інші витрати', br.o, 'var(--mu)']], tt = P3.reduce((q, x) => q + x[1], 0) || 1;
+    out += `<section class="c"><div class="ch">${I('fin')}<span>Розбивка · ${esc(br.title)}</span></div><div class="split">${P3.map(x => `<i style="width:${x[1] / tt * 100}%;background:${x[2]}"></i>`).join('')}</div>${P3.map(x => `<div class="rd"><i class="dt" style="background:${x[2]}"></i><div><b>${x[0]}</b><div class="cap">${Math.round(x[1] / tt * 100)}%</div></div><strong>${nf(x[1])} <u>грн</u></strong></div>`).join('')}<div class="row"><span>Усього</span><b>${nf(br.t)} грн</b></div></section>`;
+  }
+  return out;
 }
 function fin() {
   const s = S.st; if (!s) return loading();
@@ -154,6 +219,7 @@ function fin() {
     return head('Фінанси', sub() + ' · ' + esc(D.title)) +
       `<section class="hero${debt ? '' : ' pos'}"><div class="ch">${I('fin')}<span>Ваш баланс</span></div><div class="big">${nf(a.b)} <u>грн</u></div><div>${debt ? 'потрібно доплатити' : 'на вашому рахунку'}</div></section>
 <section class="c">${[['Показання на початок ' + D.mg, nf(a.s) + ' кВт·год']].concat(a.c > 0 ? [['Спожито з початку місяця', nf(a.c) + ' кВт·год']] : []).map(r => `<div class="row"><span>${esc(r[0])}</span><b>${r[1]}</b></div>`).join('')}</section>
+${finExtra()}
 <p class="cap ctr">Баланс оновлено з урахуванням поступивших платежів. Розрахунок за ${esc(D.mn)} з’явиться після закриття місяця.</p>
 <p class="cap ctr"><a class="lnk" href="#" data-a="out">Вийти</a> · <a class="lnk" href="/admin">Адмін</a></p>`;
   }
@@ -162,6 +228,7 @@ function fin() {
     `<section class="hero${debt ? '' : ' pos'}"><div class="ch">${I('fin')}<span>Залишок коштів</span></div><div class="big">${nf(a.r)} <u>грн</u></div><div>${debt ? 'потрібно доплатити' : 'на вашому рахунку'}</div></section>
 <section class="c info"><div class="ch">${I('cal')}<span>Передоплата на ${esc(D.nx)}</span></div><div class="big s">${nf(pre)} <u>грн</u></div><div class="cap">дорівнює сумі за ${esc(D.mg)}</div><div class="row"><span>${debt ? 'Разом із доплатою' : 'З урахуванням залишку'}</span><b>${nf(sum)} грн</b></div></section>
 <section class="c">${[['Баланс на початок ' + D.mg, nf(a.b) + ' грн'], ['Спожито за місяць', nf(a.c) + ' кВт'], ['За електроенергію', nf(a.m) + ' грн'], ['Інші витрати', nf(a.o) + ' грн'], ['Усього до сплати', nf(a.t) + ' грн']].map(r => `<div class="row"><span>${esc(r[0])}</span><b>${r[1]}</b></div>`).join('')}</section>
+${finExtra()}
 <p class="cap ctr"><a class="lnk" href="#" data-a="out">Вийти</a> · <a class="lnk" href="/admin">Адмін</a></p>`;
 }
 
@@ -235,7 +302,8 @@ async function pinGo() {
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
-  if (a === 'per') S.per = v;
+  if (a === 'per') { S.per = v; if (S.view === 'stats') render(); }
+  else if (a === 'cp') { S.cp = v; render(); }
   else if (a === 'dlg') openDlg();
   else if (a === 'x') dlg.close();
   else if (a === 'tab') location.hash = v;
