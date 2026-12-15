@@ -93,7 +93,7 @@ function ingest(it, now) {
     let delta = 0; if (prev && Number.isFinite(tot) && tot >= prev.t) delta = tot - prev.t;
     const k = db.mode === 'gen' ? 'g' : 'c', dk = dstr(ts), mk = dk.slice(0, 7);
     A[k] += delta; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += delta; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += delta;
-    A.last = { ts, t: Number.isFinite(tot) ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0 };
+    { const ar = x => (Array.isArray(x) ? x : []).map(Number).filter(Number.isFinite); A.last = { ts, t: Number.isFinite(tot) ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0, v: ar(it.voltage), c: ar(it.current), pk: ar(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null }; }
     if (Array.isArray(it.voltage)) { const vv = it.voltage.map(Number).filter(Number.isFinite); vwatchApt(a, vv, ts); av = [a, vv, ts]; }
     if (A.pkd !== dk) { A.pkd = dk; A.pkv = 0; } A.pkv = Math.max(A.pkv || 0, +it.power_kw || 0);
   } else return;
@@ -129,12 +129,22 @@ function maskIp(ip) { ip = String(ip || ''); if (ip.includes(':') && !ip.include
 function logLogin(k, a, ok, ip) { db.logins.push({ ts: Date.now(), k, a, ok, ip: maskIp(ip) }); if (db.logins.length > 500) db.logins.splice(0, db.logins.length - 500); touch(); }
 // ---------- «Енергія»: потік, фази, графік, обліки ----------
 const HIST_STEP = 300000;
+// Показники будинку = сума/середнє по датчиках квартир (D103). Джерело (місто/генератор) визначає лише режим.
+function aggHouse(now) {
+  const L = Object.values(db.apts).map(A => A.last).filter(l => l && now - l.ts < STALE); if (!L.length) return null;
+  const n = Math.max(0, ...L.map(l => Math.max(l.v.length, l.c.length, l.pk.length))), v = [], c = [], pk = []; let p = 0, fs = 0, fn = 0, pfs = 0, pfn = 0;
+  for (let i = 0; i < n; i++) { const vs = L.map(l => l.v[i]).filter(Number.isFinite); v.push(vs.length ? +(vs.reduce((q, x) => q + x, 0) / vs.length).toFixed(1) : 0);
+    c.push(+L.reduce((q, l) => q + (l.c[i] || 0), 0).toFixed(1)); pk.push(+L.reduce((q, l) => q + (Number.isFinite(l.pk[i]) ? l.pk[i] : (l.v[i] || 0) * (l.c[i] || 0) * (l.pf || 1) / 1000), 0).toFixed(2)); }
+  for (const l of L) { p += l.p || 0; if (l.f != null) { fs += l.f; fn++; } if (l.pf != null) { pfs += l.pf; pfn++; } }
+  return { v, c, pk, p: +p.toFixed(2), f: fn ? +(fs / fn).toFixed(2) : null, pf: pfn ? +(pfs / pfn).toFixed(2) : null, hasC: c.some(x => x > 0), n: L.length };
+}
 function sysData(now, mode, apts) {
   const td = dstr(now), mk = td.slice(0, 7), act = mode === 'gen' ? 'gen' : 'city', dev = db.dev[act === 'gen' ? 'generator' : 'city'];
-  const real = !!(dev && now - dev.ts < STALE && dev.c && dev.c.length);
+  const ag = aggHouse(now), agOk = !!(ag && ag.c.length && ag.hasC), real = agOk || !!(dev && now - dev.ts < STALE && dev.c && dev.c.length);
   const capKw = GEN_KW;
   let v, c, pk, f, pf, p;
-  if (real) { v = dev.v; c = dev.c; pk = dev.pk.length ? dev.pk : v.map((x, i) => x * (c[i] || 0) * (dev.pf || 1) / 1000); f = dev.f; pf = dev.pf; p = dev.p || pk.reduce((q, x) => q + x, 0); }
+  if (agOk) { v = ag.v; c = ag.c; pk = ag.pk; f = ag.f; pf = ag.pf; p = ag.p || pk.reduce((q, x) => q + x, 0); }
+  else if (real) { v = dev.v; c = dev.c; pk = dev.pk.length ? dev.pk : v.map((x, i) => x * (c[i] || 0) * (dev.pf || 1) / 1000); f = dev.f; pf = dev.pf; p = dev.p || pk.reduce((q, x) => q + x, 0); }
   else { const t = now / 6e4, w = [0, 1.7, 3.4];
     v = [0, 1, 2].map(i => +(228 + 2.5 * Math.sin(t / 7 + i)).toFixed(1)); c = [0, 1, 2].map(i => +(22 + 9 * Math.sin(t / 23 + w[i]) + 3 * Math.sin(t / 5 + i)).toFixed(1));
     pf = +(0.93 + 0.02 * Math.sin(t / 31)).toFixed(2); f = +(50 + 0.08 * Math.sin(t / 11)).toFixed(2); pk = v.map((x, i) => +(x * c[i] * pf / 1000).toFixed(2)); p = +pk.reduce((q, x) => q + x, 0).toFixed(1); }
@@ -204,7 +214,7 @@ function state(aptQ) {
   }
   const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final, idle: mo.idle, idleApt: mo.idleApt, otherAll: mo.otherAll, otherApt: mo.otherApt, kwh: mo.tot ? mo.tot.c : 0, avgKw: mo.avgKw || (mo.moto && mo.tot ? +(mo.tot.c / mo.moto).toFixed(2) : 0), lph: mo.lph || (mo.moto ? +(mo.fuelL / mo.moto).toFixed(2) : 0), lpk: mo.lpk || (mo.tot && mo.tot.c ? +(mo.fuelL / mo.tot.c).toFixed(3) : 0) } : null;
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, gen, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, gen, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -625,7 +635,7 @@ function demoInit() {
 // ---------- фонові задачі ----------
 function tick() {
   const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now); pushOwner(now);
-  { const src = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, last = db.hist[db.hist.length - 1];
+  { const src0 = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, ag = (db.mode === 'gen' || db.mode === 'city') ? aggHouse(now) : null, src = ag ? { ts: now, p: ag.p } : (src0 && now - src0.ts < STALE ? src0 : null), last = db.hist[db.hist.length - 1];
     if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }
   const old = dstr(now - 3 * 864e5); for (const k of Object.keys(db.sched.days)) if (k < old) { delete db.sched.days[k]; touch(); }
