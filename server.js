@@ -182,13 +182,13 @@ function state(aptQ) {
   const A = isDemo ? db.demoApt : db.apts[aptQ]; let history = [], week = [];
   if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
-  let gen = null; if (A) { let w = 0; for (let i = 0; i < 7; i++) w += (A.d[dstr(now - i * 864e5)] || { g: 0 }).g; gen = { d: (A.d[td] || { g: 0 }).g, w, m: (A.m[mk] || { g: 0 }).g, pm: (A.m[dstr(now - +o.day * 864e5).slice(0, 7)] || { g: 0 }).g }; }
+  let gen = null; if (A) { let w = 0; for (let i = 0; i < 7; i++) w += (A.d[dstr(now - i * 864e5)] || { g: 0 }).g; gen = { d: (A.d[td] || { g: 0 }).g, y: (A.d[yd] || { g: 0 }).g, w, m: (A.m[mk] || { g: 0 }).g, pm: (A.m[dstr(now - +o.day * 864e5).slice(0, 7)] || { g: 0 }).g }; }
   const dayOf = k => db.sched.days[k] ? { segs: db.sched.days[k] } : null, lab = k => k.slice(8) + '.' + k.slice(5, 7);
   const t0m = mid(now) - (+o.day - 1) * 864e5, t0w = mid(now) - 6 * 864e5, t0y = mid(now) - 364 * 864e5;
   const lastD = mid(now) - +o.day * 864e5, pmId = dstr(lastD + 12 * 36e5).slice(0, 7), pmDays = +dstr(lastD + 12 * 36e5).slice(8), pmS = lastD - (pmDays - 1) * 864e5;
   let pmGen = hoursIn(pmS, t0m).gen; if (!pmGen && db.months[pmId] && db.months[pmId].moto) pmGen = Math.round(db.months[pmId].moto * 60);
-  const hours = { day: hoursIn(mid(now), now), week: hoursIn(t0w, now), month: hoursIn(t0m, now), year: hoursIn(t0y, now), all: hoursIn(0, now), pm: { gen: pmGen } };
-  if (isDemo && gen) for (const [hk, gk] of [['day', 'd'], ['week', 'w'], ['month', 'm']]) hours[hk] = { ...hours[hk], gen: Math.round(gen[gk] / 1.4 * 60) }; // демо: час роботи генератора узгоджений з демо-кВт·год
+  const hours = { day: hoursIn(mid(now), now), yd: hoursIn(mid(now) - 864e5, mid(now)), week: hoursIn(t0w, now), month: hoursIn(t0m, now), year: hoursIn(t0y, now), all: hoursIn(0, now), pm: { gen: pmGen } };
+  if (isDemo && gen) for (const [hk, gk] of [['day', 'd'], ['yd', 'y'], ['week', 'w'], ['month', 'm']]) hours[hk] = { ...hours[hk], gen: Math.round(gen[gk] / 1.4 * 60) }; // демо: час роботи генератора узгоджений з демо-кВт·год
   const outs = { day: outStats(mid(now), now), week: outStats(t0w, now), month: outStats(t0m, now), year: outStats(t0y, now), all: outStats(0, now), demo: !db.periods.length };
   const sumD = k => { const z = A && A.d[k]; return z ? z.c + z.g : 0; }, cmpD = A ? { lw: sumD(dstr(now - 7 * 864e5)), y1: sumD(yd), y8: sumD(dstr(now - 8 * 864e5)), wd: WD[new Date(mid(now) - 12 * 36e5).getUTCDay()] } : null;
   // Немає даних від датчиків: орієнтовно визначаємо джерело за графіком відключень
