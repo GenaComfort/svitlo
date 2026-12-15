@@ -126,3 +126,5 @@ ul.pb{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--bad)}
 .prf{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14.5px}.prf input{width:20px;height:20px;accent-color:var(--ok-dot)}
 
 .row.fe{align-items:flex-start;gap:12px}.row.fe .cap{white-space:nowrap;flex:none}.row.fe .rl{min-width:0}.row.fe .rl .cap{white-space:normal}
+
+.sub{margin:14px 0 2px;padding-top:12px;border-top:1px solid var(--bd);font-weight:700;font-size:13px;color:var(--mu)}.row.rs{font-size:14px;color:var(--mu)}.row.rs b{color:var(--tx);font-weight:600}
