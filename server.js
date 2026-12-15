@@ -80,11 +80,12 @@ function vwatch(src, v, ts) {
 }
 // ---------- прийом даних від датчиків ----------
 function ingest(it, now) {
+  let av = null;
   const dev = String(it.device || ''), ts = Math.min(+it.ts || now, now);
   if (dev === 'city' || dev === 'generator') {
     const arr = x => (Array.isArray(x) ? x : []).map(Number).filter(Number.isFinite);
     db.dev[dev] = { ts, p: +it.power_kw || 0, v: arr(it.voltage), e: +it.total_kwh || 0, c: arr(it.current), pk: arr(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null };
-    vwatch(dev, db.dev[dev].v, ts);
+    if (dev === 'generator') vwatch(dev, db.dev[dev].v, ts); // D101 (місто) лише сигнал наявності міста; журнал напруги ведуть квартири
   } else if (dev.startsWith('apt:')) {
     const a = dev.slice(4).trim(); if (!a || a === DEMO_ID) return;
     const A = db.apts[a] || (db.apts[a] = { city0: 0, gen0: 0, c: 0, g: 0, d: {}, m: {} });
@@ -93,10 +94,11 @@ function ingest(it, now) {
     const k = db.mode === 'gen' ? 'g' : 'c', dk = dstr(ts), mk = dk.slice(0, 7);
     A[k] += delta; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += delta; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += delta;
     A.last = { ts, t: Number.isFinite(tot) ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0 };
-    if (Array.isArray(it.voltage)) { const vv = it.voltage.map(Number).filter(Number.isFinite); vwatchApt(a, vv, ts); if (db.mode === 'gen') vwatchGen(a, vv, ts); }
+    if (Array.isArray(it.voltage)) { const vv = it.voltage.map(Number).filter(Number.isFinite); vwatchApt(a, vv, ts); av = [a, vv, ts]; }
     if (A.pkd !== dk) { A.pkd = dk; A.pkv = 0; } A.pkv = Math.max(A.pkv || 0, +it.power_kw || 0);
   } else return;
   db.lastIngest = now; touch(); setMode(evalMode(now), now);
+  if (av && (db.mode === 'gen' || db.mode === 'city')) vwatchGen(av[0], av[1], av[2], db.mode === 'gen' ? 'generator' : 'city'); // режим вже оновлено
 }
 
 // ---------- стан для сторінки ----------
@@ -371,14 +373,14 @@ function pushSoon(now) {
       pushTo(() => true, { k: 'soon', title: '⏰ Скоро відключення', body: 'Через ' + Math.max(1, Math.round((t - now) / 6e4)) + ' хв за графіком (о ' + hhmm(q[0]) + ') • генератор ' + hhmm(q[0]) + '–' + hhmm(q[1]), tag: 'soon' }).catch(() => {}); touch(); } }
   for (const k of Object.keys(db.sched.soon)) if (k.slice(0, 10) < yd) delete db.sched.soon[k];
 }
-function vwatchGen(a, vs, ts) { // жовтий режим: просадки з даних квартир записуємо в журнал будинку як «генератор» (одна подія на фазу на весь будинок)
+function vwatchGen(a, vs, ts, src) { // журнал напруги будинку веде D103 квартир; джерело («місто»/«генератор») визначає режим (зелений/жовтий). Одна подія на фазу на весь будинок
   if (!vs.length) return; const mx = Math.max(...vs);
   vs.forEach((x, i) => {
-    const key = 'generator' + i; let k = null;
+    const key = src + i; let k = null;
     if (x < 50 && mx > 150) k = 'loss'; else if (x >= 50 && x < 207) k = 'sag'; else if (x > 253) k = 'swell';
     const o = vopen[key];
     if (o) { if (k === o.k) o.v = k === 'swell' ? Math.max(o.v, x) : Math.min(o.v, x); else if (o.own === a) { o.e = ts; delete vopen[key]; touch(); } }
-    if (k && !vopen[key]) { const e = { s: ts, e: null, k, ph: 'ABC'[i] || String(i + 1), v: x, src: 'generator', own: a }; db.vlog.push(e); vopen[key] = e; if (db.vlog.length > 200) db.vlog.shift(); touch(); }
+    if (k && !vopen[key]) { const e = { s: ts, e: null, k, ph: 'ABC'[i] || String(i + 1), v: x, src, own: a }; db.vlog.push(e); vopen[key] = e; if (db.vlog.length > 200) db.vlog.shift(); touch(); }
   });
 }
 const vaOpen = {};
