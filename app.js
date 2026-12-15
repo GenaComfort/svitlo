@@ -192,7 +192,7 @@ function stats() {
       tr = [['Початкова вартість кВт·год', f2(D.start) + ' грн'], ['Холостий хід', f2(D.idle || 0) + ' грн/кВт·год'], ['Кінцева вартість (тариф)', f2(D.final) + ' грн/кВт·год'], ['Холостий хід на квартиру', nf(D.idleApt || 0) + ' грн'], ['Інші витрати, усього', nf(D.otherAll || 0) + ' грн'], ['Інші витрати на квартиру', nf(D.otherApt || 0) + ' грн']];
     fuel = `<section class="c"><div class="top"><div class="ch">${I('drop')}<span>Паливо та вартість</span></div><span class="chip">${esc(D.title.split(' ')[0])} · закрито</span></div>${fr.map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</section><section class="c"><div class="ch">${I('fin')}<span>Вартість кВт·год</span></div>${tr.map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</section><div class="note">Новий місяць триває: паливо, гроші та вартість кВт з’являться, коли його буде закрито.</div>`;
   }
-  const fd = s.feed || [], ev = fd.length ? fd.map(e => `<div class="row fe"><span class="rl"><span><b>${esc(e.t)}</b><span class="cap" style="display:block">${esc(e.b)}</span></span></span><span class="cap">${dmH(e.ts)}</span></div>`).join('') : '<div class="cap" style="padding:8px 0">Подій ще не було.</div>';
+  const fd = s.feed || [], fn = S.feedN || 10, ev = fd.length ? fd.slice(0, fn).map(e => `<div class="row fe"><span class="rl"><span><b>${esc(e.t)}</b><span class="cap" style="display:block">${esc(e.b)}</span></span></span><span class="cap">${dmH(e.ts)}</span></div>`).join('') + (fd.length > fn ? `<div class="btns"><button class="btn alt" data-a="fmore">Показати ще (${Math.min(10, fd.length - fn)})</button></div>` : '') : '<div class="cap" style="padding:8px 0">Подій ще не було.</div>';
   const od = s.outs.demo, dd0 = { day: 1, week: 7, month: 30, year: 365, all: 365 }[p], O = od ? { n: Math.max(1, Math.round(dd0 * 1.1)), avg: 105, mxO: 270, mxL: 540 } : s.outs[p], dmb = od ? '<i class="dm">демо</i>' : '';
   const outC = `<section class="c"><div class="ch">${I('clock')}<span>Відключення</span>${dmb}</div><div class="two" style="margin-top:8px"><div><div class="cap">Кількість</div><b class="n">${O.n}</b></div><div><div class="cap">Середня тривалість</div><b class="n">${O.n ? dur(O.avg) : '—'}</b></div></div><div class="two" style="margin-top:12px"><div><div class="cap">Найдовше без світла</div><b class="n">${O.n ? dur(O.mxO) : '—'}</b></div><div><div class="cap">Найдовше зі світлом</div><b class="n">${O.mxL ? dur(O.mxL) : '—'}</b></div></div></section>`;
   const F = s.fin || { pay: [], cmp: [] }, pm = F.pay.slice().reverse().find(x => x.pay != null), lastP = F.pay[F.pay.length - 1];
@@ -345,7 +345,7 @@ async function pushTest(delay, all) { PS.msg = all ? 'Згорніть заст�
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
-  if (a === 'pon') pushOn(); else if (a === 'poff') pushOff(); else if (a === 'ptest') pushTest(); else if (a === 'ptest10') pushTest(10); else if (a === 'ptestall') pushTest(10, true);
+  if (a === 'fmore') { S.feedN = (S.feedN || 10) + 10; render(); } else if (a === 'pon') pushOn(); else if (a === 'poff') pushOff(); else if (a === 'ptest') pushTest(); else if (a === 'ptest10') pushTest(10); else if (a === 'ptestall') pushTest(10, true);
   else if (a === 'per') { S.per = v; if (S.view === 'stats') render(); }
   else if (a === 'cp') { S.cp = v; render(); }
   else if (a === 'dlg') openDlg();
