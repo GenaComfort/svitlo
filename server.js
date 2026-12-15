@@ -333,7 +333,7 @@ async function pushOne(s, msg) {
     return r.ok ? 'ok' : 'err ' + r.status + ' ' + (await r.text()).slice(0, 120);
   } catch (e) { return 'err ' + e.message; }
 }
-const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік відключень', soon: 'За 30 хвилин до відключення', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора', anom: 'Підвищене споживання', volt: 'Напруга у квартирі: просадка, стрибок, зникла фаза' };
+const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік відключень', soon: 'За 30 хвилин до відключення', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора', volt: 'Напруга у квартирі: просадка, стрибок, зникла фаза' };
 const fmtN = n => Math.round(n).toLocaleString('uk-UA').replace(/ /g, ' ');
 const hhmm = h => { const t = Math.round(h * 60); return String(Math.floor(t / 60) % 24 || (t >= 1440 ? 24 : 0)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 const wantsPush = (s, k) => !k || !s.prefs || s.prefs[k] !== false;
@@ -374,19 +374,6 @@ function vwatchApt(a, vs, ts) {
         pushTo(s => s.apt === a, { k: 'volt', title: 'Напруга у квартирі', body: k === 'loss' ? 'Зникла напруга' + pf : (k === 'sag' ? 'Просадка напруги: ' : 'Підвищена напруга: ') + Math.round(x) + ' В' + pf + ' • норма 207–253 В', tag: 'volt' }).catch(() => {}); }
     }
   });
-}
-function pushAnomaly(now) {
-  const apts = new Set(Object.values(db.subs).map(s => s.apt).filter(Boolean)); if (!apts.size) return;
-  const td = dstr(now), h = hnow(now), NK = +E.NIGHT_KW || 0.8;
-  for (const a of apts) {
-    const A = a === DEMO_ID ? db.demoApt : db.apts[a]; if (!A) continue;
-    const t = A.d[td] || { c: 0, g: 0 }, today = t.c + t.g; let sum = 0, n = 0;
-    for (let i = 1; i <= 7; i++) { const z = A.d[dstr(now - i * 864e5)], q = z ? z.c + z.g : 0; if (q > 0.5) { sum += q; n++; } }
-    if (n >= 3 && A.anD !== td && today >= 5 && today >= 2 * sum / n) { A.anD = td; touch(); pushTo(s => s.apt === a, { k: 'anom', title: 'Підвищене споживання', body: 'Сьогодні вже ' + today.toFixed(1).replace('.', ',') + ' кВт·год • зазвичай за день ≈ ' + (sum / n).toFixed(1).replace('.', ','), tag: 'anom' }).catch(() => {}); }
-    const high = A.last && now - A.last.ts < STALE && h >= 1 && h < 5 && A.last.p >= NK;
-    if (!high) A.nhS = 0; else { if (!A.nhS) A.nhS = now;
-      if (now - A.nhS >= 45 * 6e4 && A.nhN !== td) { A.nhN = td; touch(); pushTo(s => s.apt === a, { k: 'anom', title: 'Нічне навантаження', body: 'Уже ' + Math.round((now - A.nhS) / 6e4) + ' хв споживання ≈ ' + A.last.p.toFixed(1).replace('.', ',') + ' кВт. Перевірте, чи не залишено ввімкненими прилади', tag: 'anom' }).catch(() => {}); } }
-  }
 }
 const ownSend = (title, body) => pushTo(s => s.owner, { k: 'own', title, body, tag: 'own' }).catch(() => {});
 let ownSince = Date.now();
@@ -605,7 +592,7 @@ function demoInit() {
 
 // ---------- фонові задачі ----------
 function tick() {
-  const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now); pushAnomaly(now); pushOwner(now);
+  const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now); pushOwner(now);
   { const src = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, last = db.hist[db.hist.length - 1];
     if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }
