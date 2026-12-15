@@ -46,9 +46,9 @@ u{text-decoration:none;font-size:.45em;font-weight:700;color:var(--mu)}
 .ph{display:inline-block;font-size:11px;color:var(--mu);background:var(--seg);border-radius:999px;padding:2px 8px}.vt b{display:block;font-size:18px;font-weight:800;margin-top:4px}
 .upd{display:flex;align-items:center;gap:4px;color:var(--mu);font-size:11.5px;white-space:nowrap;background:var(--seg);border-radius:999px;padding:3px 9px;margin-top:3px}.st{flex-wrap:wrap;row-gap:6px}.st .nx{flex:1 0 100%;display:flex;align-items:center;gap:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.16);font-size:11px;color:#fff;white-space:nowrap}.st .nx svg{color:var(--ac);flex:none}.st .nx span{overflow:hidden;text-overflow:ellipsis;font-size:11px;color:#fff}
 .rw{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px}.rw .r{text-align:right}.rw .r b{font-size:15px}.rw em{font-style:normal;font-size:11px;font-weight:700;background:var(--sb);color:var(--sc);border-radius:999px;padding:2px 8px;margin-left:4px}
-.own{background:#E4E9F0;border-color:#C6CFDB}.own em{background:#C6CFDB;color:#10213F}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .own{background:#26354A;border-color:#3A4C66}:root:not([data-theme="light"]) .own em{background:#3A4C66;color:#E8EFF8}}
-:root[data-theme="dark"] .own{background:#26354A;border-color:#3A4C66}:root[data-theme="dark"] .own em{background:#3A4C66;color:#E8EFF8}
+.own{background:#EAF1FF;border-color:#B7CCF7}.own em{background:#3B6FE0;color:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .own{background:#1B2B4A;border-color:#3A5A94}:root:not([data-theme="light"]) .own em{background:#5B8DEF;color:#0D1420}}
+:root[data-theme="dark"] .own{background:#1B2B4A;border-color:#3A5A94}:root[data-theme="dark"] .own em{background:#5B8DEF;color:#0D1420}
 .tri{display:flex;justify-content:space-between;margin-top:8px}.tri b{font-size:18px;font-weight:800;display:block;margin-top:1px}
 .ld{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}.ld b{font-size:15px}.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .bar{height:8px;border-radius:4px;background:var(--seg);margin-top:8px}.bar i{display:block;height:8px;border-radius:4px;background:var(--sd)}
