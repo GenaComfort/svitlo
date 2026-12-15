@@ -93,7 +93,7 @@ function state(aptQ) {
     if (cur) { mode = 'gen'; since = m0 + cur[0] * 3600e3; if (cur[0] === 0 && yl && yl[1] >= 24) since = m0 - (24 - yl[0]) * 3600e3; }
     else { mode = 'city'; const prev = segs.filter(q => q[1] <= h).pop(); since = prev ? m0 + prev[1] * 3600e3 : (yl && yl[1] < 24 ? m0 - (24 - yl[1]) * 3600e3 : m0); }
   }
-  const mo = db.months[Object.keys(db.months).sort().pop()];
+  const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final } : null;
   return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, apts, house, voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, events, history, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
@@ -117,18 +117,21 @@ function parseMonth(t) {
   const doc = { id: mm[2] + '-' + String(mi + 1).padStart(2, '0'), title: UKN[mi] + ' ' + mm[2], mn: UKN[mi].toLowerCase(), mg: UKG[mi], nx: UKN[(mi + 1) % 12].toLowerCase(), moto, fuelL: N(f[1]), price: Dc(f[2]), fuelCost: N(f[3]),
     start: need(/Начальная стоимость[^\d]*([\d,]+)/, Dc), idle: need(/Холостой ход, грн\/кВт·ч[^\d]*([\d,]+)/, Dc), final: need(/Конечная стоимость[^\d]*([\d,]+)/, Dc),
     idleApt: need(new RegExp('Холостой ход на квартиру[^\\d]*' + NUM), N), otherAll: need(new RegExp('Другие расходы, всего[^\\d]*' + NUM), N), otherApt: need(new RegExp('Другие расходы на квартиру[^\\d]*' + NUM), N), apts: [] };
+  let full = 0;
   for (const line of t.split(/\r?\n/)) {
     const m = line.match(/^\s*(\d{1,2})\s+(\d\/\d+)\s*(\([^)]*\))?\s+(.*)$/); if (!m) continue;
-    const v = m[4].trim().split(/\s{2,}/).map(N); if (v.length !== 8 || v.some(x => !Number.isFinite(x))) continue;
-    const [s, b, e, c, mo, o, tt, r] = v;
+    const v = m[4].trim().split(/\s{2,}/).map(N); if (![2, 4, 8].includes(v.length) || v.some(x => !Number.isFinite(x))) continue;
+    let [s, b, e, c, mo, o, tt, r] = v;
+    if (v.length < 8) { if (v.length === 2) { e = s; c = 0; } mo = 0; o = 0; tt = 0; r = b; } else full++;
     doc.apts.push({ n: +m[1], a: m[2], f: m[3] ? (/А/.test(m[3]) ? 'A' : 'off') : '', s, b, e, c, m: mo, o, t: tt, r });
   }
   if (!doc.apts.length) throw new Error('Не знайдено рядки квартир');
   const act = doc.apts.filter(x => x.f !== 'off'), S = k => act.reduce((q, x) => q + x[k], 0);
   doc.tot = { s: S('s'), b: S('b'), e: S('e'), c: S('c'), m: S('m'), o: S('o'), t: S('t'), r: S('r') };
-  const problems = [];
-  doc.apts.forEach(x => { if (x.e - x.s !== x.c) problems.push(`${x.a}: показання ≠ споживання`); if (x.b - x.t !== x.r) problems.push(`${x.a}: баланс − до сплати ≠ залишок`); if (x.m + x.o !== x.t) problems.push(`${x.a}: за місяць + інші ≠ до сплати`); });
-  const it = t.match(/Итого\s+(.*)/); if (it) { const v = it[1].trim().split(/\s{2,}/).map(N); const k = ['s', 'b', 'e', 'c', 'm', 'o', 't', 'r']; if (v.length === 8) k.forEach((q, i) => { if (v[i] !== doc.tot[q]) problems.push(`Разом «${q}»: у PDF ${v[i]}, за рядками ${doc.tot[q]}`); }); }
+  const problems = []; doc.bal = full === 0;
+  doc.apts.forEach(x => { if (x.e - x.s !== x.c) problems.push(`${x.a}: показання ≠ споживання`); if (!doc.bal && x.b - x.t !== x.r) problems.push(`${x.a}: баланс − до сплати ≠ залишок`); if (!doc.bal && x.m + x.o !== x.t) problems.push(`${x.a}: за місяць + інші ≠ до сплати`); });
+  const it = t.match(/Итого\s+(.*)/); if (it) { const v = it[1].trim().split(/\s{2,}/).map(N); const k = ['s', 'b', 'e', 'c', 'm', 'o', 't', 'r']; if (v.length === 8) k.forEach((q, i) => { if (v[i] !== doc.tot[q]) problems.push(`Разом «${q}»: у PDF ${v[i]}, за рядками ${doc.tot[q]}`); }); 
+    if (doc.bal && v.length === 3) ['s', 'b', 'c'].forEach((q, i) => { if (v[i] !== doc.tot[q]) problems.push(`Разом «${q}»: у PDF ${v[i]}, за рядками ${doc.tot[q]}`); }); }
   return { doc, problems };
 }
 function pdfText(buf) {

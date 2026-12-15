@@ -112,6 +112,14 @@ function fin() {
   if (S.finS === 'login') return h + `<section class="c"><div class="ch">${I('fin')}<span>Вхід до фінансів квартири ${esc(S.apt)}</span></div><p class="cap" style="margin:6px 0 10px">Введіть PIN-код вашої квартири. Його видає адміністратор.</p><input id="pin" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="PIN-код" aria-label="PIN-код">${S.pinErr ? '<p class="err">Невірний PIN-код</p>' : ''}<div style="margin-top:10px"><button class="btn" data-a="pin">Увійти</button></div></section>`;
   if (S.finS === 'none') return h + '<div class="note">Розрахунок для цієї квартири ще не завантажено.</div>';
   if (S.finS !== 'ok') return h + '<div class="note">Не вдалося завантажити дані. Спробуйте пізніше.</div>';
+  if (S.fin.month.bal) {
+    const D = S.fin.month, a = S.fin.row, debt = a.b < 0;
+    return head('Фінанси', sub() + ' · ' + esc(D.title)) +
+      `<section class="hero${debt ? '' : ' pos'}"><div class="ch">${I('fin')}<span>Ваш баланс</span></div><div class="big">${nf(a.b)} <u>грн</u></div><div>${debt ? 'потрібно доплатити' : 'на вашому рахунку'}</div></section>
+<section class="c">${[['Показання на початок ' + D.mg, nf(a.s) + ' кВт·год']].concat(a.c > 0 ? [['Спожито з початку місяця', nf(a.c) + ' кВт·год']] : []).map(r => `<div class="row"><span>${esc(r[0])}</span><b>${r[1]}</b></div>`).join('')}</section>
+<p class="cap ctr">Баланс оновлено з урахуванням поступивших платежів. Розрахунок за ${esc(D.mn)} з’явиться після закриття місяця.</p>
+<p class="cap ctr"><a class="lnk" href="#" data-a="out">Вийти</a> · <a class="lnk" href="/admin">Адмін</a></p>`;
+  }
   const D = S.fin.month, a = S.fin.row, debt = a.r < 0, pre = a.t, sum = debt ? pre - a.r : Math.max(0, pre - a.r);
   return head('Фінанси', sub() + ' · ' + esc(D.title)) +
     `<section class="hero${debt ? '' : ' pos'}"><div class="ch">${I('fin')}<span>Залишок коштів</span></div><div class="big">${nf(a.r)} <u>грн</u></div><div>${debt ? 'потрібно доплатити' : 'на вашому рахунку'}</div></section>
