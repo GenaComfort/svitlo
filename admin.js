@@ -66,7 +66,8 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
 <p class="cap" style="margin:6px 0 10px">Усі дані одним файлом: квартири, місяці, PIN-коди, історія. Зберігайте файл у себе. Відновлення замінює всі поточні дані (попередня версія на сервері лишається як db.json.bak).</p>
 <div class="stack"><a class="btn" href="/api/admin/backup" download>Завантажити резервну копію</a><input id="rest" type="file" accept="application/json" aria-label="Файл копії"><button class="btn alt" id="restgo">Відновити з файлу</button></div><p id="m-rest" class="err"></p></section>
 
-<section class="c"><div class="ch">7. Журнал входів</div><div id="logbox"><p class="cap">Завантаження…</p></div></section>`;
+<section class="c"><div class="ch">7. Сповіщення жильцям</div><p class="cap" style="margin:0 0 8px">Надсилається всім, хто увімкнув сповіщення (та не вимкнув цей тип).</p><input id="pt" placeholder="Заголовок (необов’язково)" aria-label="Заголовок"><textarea id="pb" rows="3" placeholder="Текст повідомлення" aria-label="Текст" style="width:100%;margin-top:8px"></textarea><div class="stack" style="margin-top:8px"><button class="btn" id="psend">Надіслати</button></div><p id="pmsg" class="cap"></p></section>
+<section class="c"><div class="ch">8. Журнал входів</div><div id="logbox"><p class="cap">Завантаження…</p></div></section>`;
   $('out').onclick = async e => { e.preventDefault(); await post('/api/logout'); info = null; render(); };
   $('pdf').onchange = onPdf;
   if ($('autogo')) $('autogo').onclick = async () => { try { await post('/api/admin/autosched'); } catch (e) {} await refresh(); };
@@ -83,6 +84,7 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
   };
   $('edopen').onclick = openEd;
   loadSum(); loadLogs();
+  $('psend').onclick = async () => { const b = $('pb').value.trim(); if (!b) { $('pmsg').textContent = 'Введіть текст'; return; } if (!confirm('Надіслати всім підписаним?')) return; try { const r = await post('/api/admin/push', { title: $('pt').value, body: b }); $('pmsg').textContent = 'Надіслано: ' + r.sent + ' з ' + r.subs + ' пристроїв'; $('pb').value = ''; } catch (e) { $('pmsg').textContent = 'Помилка: ' + (e.message || e); } };
   $('aptadd').onclick = () => aptOp(false); $('aptdel').onclick = () => aptOp(true);
   $('restgo').onclick = async () => {
     const f = $('rest').files[0]; if (!f) return say('rest', 'Оберіть файл копії', 1);

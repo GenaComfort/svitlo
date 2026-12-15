@@ -55,7 +55,7 @@ function setMode(m, now) {
       db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift();
       if (Object.keys(db.subs || {}).length) {
         const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since);
-        pushTo(() => true, m === 'gen' ? { title: 'Світло пропало', body: 'Працює генератор • світло було ' + was, tag: 'mode' } : { title: 'Світло з’явилося', body: 'Міська мережа • світла не було ' + was, tag: 'mode' }).catch(() => {});
+        pushTo(() => true, m === 'gen' ? { title: 'Світло зникло', body: 'Працює генератор • світло було ' + was, tag: 'mode', k: 'mode' } : { title: 'Світло з’явилося', body: 'Міська мережа • світла не було ' + was, tag: 'mode', k: 'mode' }).catch(() => {});
       }
     }
     if (!pr || pr.m !== m) db.lastReal = { m, since: now };
@@ -258,7 +258,7 @@ function pdfText(buf) {
   });
 }
 function applyMonth(doc) {
-  db.months[doc.id] = doc;
+  const had = db.months[doc.id]; db.months[doc.id] = doc; if (!doc.bal && !(had && !had.bal)) setTimeout(() => notifyCalc(doc), 500);
   for (const x of doc.apts) if (!db.apts[x.a]) db.apts[x.a] = { city0: 0, gen0: x.e, c: 0, g: 0, d: {}, m: {} };
   touch(); save();
 }
@@ -332,7 +332,39 @@ async function pushOne(s, msg) {
     return r.ok ? 'ok' : 'err ' + r.status + ' ' + (await r.text()).slice(0, 120);
   } catch (e) { return 'err ' + e.message; }
 }
-async function pushTo(pred, msg) { const res = []; for (const s of Object.values(db.subs).filter(pred)) res.push(await pushOne(s, msg)); return res; }
+const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік відключень', soon: 'За 30 хвилин до відключення', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора' };
+const fmtN = n => Math.round(n).toLocaleString('uk-UA').replace(/ /g, ' ');
+const hhmm = h => { const t = Math.round(h * 60); return String(Math.floor(t / 60) % 24 || (t >= 1440 ? 24 : 0)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+const wantsPush = (s, k) => !k || !s.prefs || s.prefs[k] !== false;
+async function pushTo(pred, msg) { const res = []; for (const s of Object.values(db.subs).filter(x => pred(x) && wantsPush(x, msg.k))) res.push(await pushOne(s, msg)); return res; }
+async function pushEach(kind, fn) { let n = 0; for (const s of Object.values(db.subs)) { if (!wantsPush(s, kind)) continue; const m = fn(s); if (!m) continue; await pushOne(s, { ...m, k: kind }); n++; } return n; }
+const curBal = a => { const id = Object.keys(db.months).sort().pop(), d = id && db.months[id]; if (!d) return null; const x = a === DEMO_ID ? demoRowFor(d) : d.apts.find(z => z.a === a); return x ? (d.bal ? x.b : x.r) : null; };
+function notifyCalc(doc) {
+  db.calcN = db.calcN || {}; if (db.calcN[doc.id]) return; db.calcN[doc.id] = true;
+  pushEach('calc', s => { const x = s.apt === DEMO_ID ? demoRowFor(doc) : doc.apts.find(z => z.a === s.apt); return x ? { title: 'Розрахунок за ' + (doc.mn || doc.title) + ' готовий', body: 'До сплати ' + fmtN(x.t) + ' грн • баланс після розрахунку ' + fmtN(x.r) + ' грн', tag: 'calc' } : null; }).catch(() => {});
+}
+function notifySched(dates, now) {
+  db.sched.notified = db.sched.notified || {}; const td = dstr(now), tm = dstr(now + 864e5);
+  for (const d of dates) { if ((d !== td && d !== tm) || db.sched.notified[d]) continue; db.sched.notified[d] = true; const sg = db.sched.days[d] || [];
+    pushTo(() => true, { k: 'sched', title: 'Графік на ' + (d === tm ? 'завтра' : 'сьогодні') + ' (черга ' + db.sched.group + ')', body: sg.length ? sg.map(q => hhmm(q[0]) + '–' + hhmm(q[1])).join(' • ') : 'Відключень немає', tag: 'sched' }).catch(() => {}); }
+  for (const k of Object.keys(db.sched.notified)) if (k < dstr(now - 3 * 864e5)) delete db.sched.notified[k];
+}
+function pushSoon(now) {
+  db.sched.soon = db.sched.soon || {}; const td = dstr(now), tm = dstr(now + 864e5), yd = dstr(now - 864e5);
+  for (const [d, base] of [[td, mid(now)], [tm, mid(now) + 864e5]]) { const sg = db.sched.days[d] || [], prevD = db.sched.days[d === td ? yd : td] || [];
+    for (const q of sg) { const t = base + q[0] * 36e5, key = d + '|' + q[0];
+      if (db.sched.soon[key] || !(now >= t - 30 * 6e4 && now < t)) continue;
+      if (q[0] === 0 && prevD.length && prevD[prevD.length - 1][1] >= 24) continue;
+      db.sched.soon[key] = true;
+      pushTo(() => true, { k: 'soon', title: 'Скоро відключення', body: 'Через ' + Math.max(1, Math.round((t - now) / 6e4)) + ' хв за графіком (о ' + hhmm(q[0]) + ') • генератор ' + hhmm(q[0]) + '–' + hhmm(q[1]), tag: 'soon' }).catch(() => {}); touch(); } }
+  for (const k of Object.keys(db.sched.soon)) if (k.slice(0, 10) < yd) delete db.sched.soon[k];
+}
+function pushBalance(now) {
+  const td = dstr(now); if (db.balDay === td || hnow(now) < 10) return; db.balDay = td; db.balN = db.balN || {}; touch();
+  const lim = +E.BAL_WARN || 1000;
+  for (const a of new Set(Object.values(db.subs).map(s => s.apt).filter(Boolean))) { const b = curBal(a); if (b == null || b >= lim || now - (db.balN[a] || 0) < 3 * 864e5) continue; db.balN[a] = now;
+    pushTo(s => s.apt === a, { k: 'bal', title: b < 0 ? 'Борг за світло' : 'Низький баланс', body: (b < 0 ? 'Борг ' : 'Баланс ') + fmtN(Math.abs(b)) + ' грн. Поповніть рахунок.', tag: 'bal' }).catch(() => {}); }
+}
 
 async function handle(req, res) {
   const u = new URL(req.url, 'http://x'), p = u.pathname, M = req.method, ck = cookies(req);
@@ -345,6 +377,7 @@ async function handle(req, res) {
     const b = await json(req);
     if (p === '/api/push/sub') { const s = b.sub || {}, k = s.keys || {}; if (!/^https:\/\//.test(s.endpoint || '') || !k.p256dh || !k.auth) return send(res, 400, { error: 'bad sub' });
       db.subs[s.endpoint] = { ep: s.endpoint, p256dh: k.p256dh, auth: k.auth, apt: me || String(b.apt || ''), ts: Date.now() }; touch(); save(); return send(res, 200, { ok: true }); }
+    if (p === '/api/push/prefs') { const s = db.subs[b.endpoint]; if (!s || (me && s.apt !== me)) return send(res, 404, { error: 'no sub' }); if (b.prefs && typeof b.prefs === 'object') { s.prefs = {}; for (const k of Object.keys(PUSH_KINDS)) s.prefs[k] = b.prefs[k] !== false; touch(); save(); } return send(res, 200, { prefs: Object.fromEntries(Object.keys(PUSH_KINDS).map(k => [k, !s.prefs || s.prefs[k] !== false])), kinds: PUSH_KINDS }); }
     if (p === '/api/push/unsub') { delete db.subs[b.endpoint]; touch(); save(); return send(res, 200, { ok: true }); }
     if (p === '/api/push/test' && +b.delay > 0) { const d = Math.min(30, +b.delay) * 1000; setTimeout(() => pushTo(s => s.ep === b.endpoint && (!me || s.apt === me), { title: 'Світло Комфорт', body: 'Тест у фоні: сповіщення працює, коли застосунок закритий ✅', tag: 'test', ttl: 300 }).catch(() => {}), d); return send(res, 200, { ok: true, delayed: true }); }
     if (p === '/api/push/test') { const r = await pushTo(s => s.ep === b.endpoint && (!me || s.apt === me), { title: 'Світло Комфорт', body: 'Тестове сповіщення працює ✅', tag: 'test', ttl: 300 }); return send(res, 200, { ok: r[0] === 'ok', r }); }
@@ -424,6 +457,10 @@ async function handle(req, res) {
       if (last && !last.apts.some(x => x.a === a)) { last.apts.push({ n: last.apts.length + 1, a, f: '', s: 0, b: 0, e: 0, c: 0, m: 0, o: 0, t: 0, r: 0 }); last.apts.sort((p1, q) => cmpA(p1.a, q.a)); last.apts.forEach((x, i) => { x.n = i + 1; }); }
       touch(); save(); return send(res, 200, { ok: true, added: a });
     }
+    if (p === '/api/admin/push' && M === 'POST') {
+      const b = await json(req), t = String(b.title || '').trim().slice(0, 80) || 'Світло Комфорт', m = String(b.body || '').trim().slice(0, 300); if (!m) return send(res, 400, { error: 'Порожнє повідомлення' });
+      const only = Array.isArray(b.apts) && b.apts.length ? new Set(b.apts.map(String)) : null; const n = await pushEach('msg', s => (only && !only.has(s.apt) ? null : { title: t, body: m, tag: 'msg' })); return send(res, 200, { ok: true, sent: n, subs: Object.keys(db.subs).length });
+    }
     if (p === '/api/admin/pins' && M === 'POST') {
       const b = await json(req), out = {};
       for (const a of Object.keys(db.apts).sort(cmpA)) if (b.only ? a === b.only : (b.reset || !db.pins[a])) { const pin = String(crypto.randomInt(100000, 1000000)), salt = crypto.randomBytes(8).toString('hex'); db.pins[a] = { salt, hash: pinHash(pin, salt) }; out[a] = pin; }
@@ -481,7 +518,7 @@ async function autoSched() {
       if ((db.schedIds[g.date] || 0) < p.id) { db.sched.days[g.date] = g.segs; db.schedIds[g.date] = p.id; upd.push(g.date); }
     }
     db.auto = { ts: now, ok: true, posts: posts.length, upd: [...new Set(upd)], msg: upd.length ? 'Оновлено: ' + [...new Set(upd)].join(', ') : 'Нових змін немає' };
-    if (upd.length) touch();
+    if (upd.length) { touch(); notifySched([...new Set(upd)], now); }
   } catch (e) { db.auto = { ts: now, ok: false, msg: e.message || String(e), posts: 0, upd: [] }; }
   touch(); save(); return db.auto;
 }
@@ -520,7 +557,7 @@ function demoInit() {
 
 // ---------- фонові задачі ----------
 function tick() {
-  const now = Date.now(); setMode(evalMode(now), now);
+  const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now);
   { const src = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, last = db.hist[db.hist.length - 1];
     if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }

@@ -122,3 +122,5 @@ ul.pb{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--bad)}
 .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 
 @media (display-mode:standalone){main{padding-top:calc(14px + 12px)}}
+
+.prf{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14.5px}.prf input{width:20px;height:20px;accent-color:var(--ok-dot)}
