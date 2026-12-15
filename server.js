@@ -344,7 +344,8 @@ function addFeed(t, b, apt) { const L = apt ? (db.afeed[apt] = db.afeed[apt] || 
 const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік відключень', soon: 'За 30 хвилин до відключення', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора', volt: 'Напруга у квартирі: просадка, стрибок, зникла фаза' };
 const fmtN = n => Math.round(n).toLocaleString('uk-UA').replace(/ /g, ' ');
 const hhmm = h => { const t = Math.round(h * 60); return String(Math.floor(t / 60) % 24 || (t >= 1440 ? 24 : 0)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
-const wantsPush = (s, k) => !k || !s.prefs || s.prefs[k] !== false;
+const inQuiet = (q, now) => { if (!q || !q.on) return false; const h = Math.floor(hnow(now)), f = +q.from, t = +q.to; return f === t ? false : f < t ? h >= f && h < t : h >= f || h < t; };
+const wantsPush = (s, k) => (!k || !s.prefs || s.prefs[k] !== false) && (k === 'own' || !inQuiet(s.quiet, Date.now()));
 async function pushTo(pred, msg) { const res = []; for (const s of Object.values(db.subs).filter(x => pred(x) && wantsPush(x, msg.k))) res.push(await pushOne(s, msg)); return res; }
 async function pushEach(kind, fn) { let n = 0; for (const s of Object.values(db.subs)) { if (!wantsPush(s, kind)) continue; const m = fn(s); if (!m) continue; await pushOne(s, { ...m, k: kind }); n++; } return n; }
 const curBal = a => { const id = Object.keys(db.months).sort().pop(), d = id && db.months[id]; if (!d) return null; const x = a === DEMO_ID ? demoRowFor(d) : d.apts.find(z => z.a === a); return x ? (d.bal ? x.b : x.r) : null; };
@@ -414,7 +415,7 @@ async function handle(req, res) {
     const b = await json(req);
     if (p === '/api/push/sub') { const s = b.sub || {}, k = s.keys || {}; if (!/^https:\/\//.test(s.endpoint || '') || !k.p256dh || !k.auth) return send(res, 400, { error: 'bad sub' });
       db.subs[s.endpoint] = { ep: s.endpoint, p256dh: k.p256dh, auth: k.auth, apt: me || String(b.apt || ''), ts: Date.now() }; touch(); save(); return send(res, 200, { ok: true }); }
-    if (p === '/api/push/prefs') { const s = db.subs[b.endpoint]; if (!s || (me && s.apt !== me)) return send(res, 404, { error: 'no sub' }); if (b.prefs && typeof b.prefs === 'object') { s.prefs = {}; for (const k of Object.keys(PUSH_KINDS)) s.prefs[k] = b.prefs[k] !== false; touch(); save(); } return send(res, 200, { prefs: Object.fromEntries(Object.keys(PUSH_KINDS).map(k => [k, !s.prefs || s.prefs[k] !== false])), kinds: PUSH_KINDS }); }
+    if (p === '/api/push/prefs') { const s = db.subs[b.endpoint]; if (!s || (me && s.apt !== me)) return send(res, 404, { error: 'no sub' }); if (b.prefs && typeof b.prefs === 'object') { s.prefs = {}; for (const k of Object.keys(PUSH_KINDS)) s.prefs[k] = b.prefs[k] !== false; touch(); save(); } if (b.quiet && typeof b.quiet === 'object') { const hh = x => Math.min(23, Math.max(0, parseInt(x, 10) || 0)); s.quiet = { on: !!b.quiet.on, from: hh(b.quiet.from), to: hh(b.quiet.to) }; touch(); save(); } return send(res, 200, { quiet: s.quiet || { on: false, from: 23, to: 8 }, prefs: Object.fromEntries(Object.keys(PUSH_KINDS).map(k => [k, !s.prefs || s.prefs[k] !== false])), kinds: PUSH_KINDS }); }
     if (p === '/api/push/unsub') { delete db.subs[b.endpoint]; touch(); save(); return send(res, 200, { ok: true }); }
     if (p === '/api/push/test' && b.all) {
       const s0 = db.subs[b.endpoint]; if (!s0 || (me && s0.apt !== me)) return send(res, 404, { error: 'no sub' });
@@ -423,8 +424,8 @@ async function handle(req, res) {
       const d = Math.min(30, +b.delay || 0) * 1000; L.forEach((m, i) => setTimeout(() => pushOne(db.subs[b.endpoint] || s0, { title: m[0], body: m[1], tag: 'demo' + i, ttl: 300 }).catch(() => {}), d + i * 2500));
       return send(res, 200, { ok: true, delayed: true, n: L.length });
     }
-    if (p === '/api/push/test' && +b.delay > 0) { const d = Math.min(30, +b.delay) * 1000; setTimeout(() => pushTo(s => s.ep === b.endpoint && (!me || s.apt === me), { title: 'Світло Комфорт', body: 'Тест у фоні: сповіщення працює, коли застосунок закритий ✅', tag: 'test', ttl: 300 }).catch(() => {}), d); return send(res, 200, { ok: true, delayed: true }); }
-    if (p === '/api/push/test') { const r = await pushTo(s => s.ep === b.endpoint && (!me || s.apt === me), { title: 'Світло Комфорт', body: 'Тестове сповіщення працює ✅', tag: 'test', ttl: 300 }); return send(res, 200, { ok: r[0] === 'ok', r }); }
+    if (p === '/api/push/test' && +b.delay > 0) { const d = Math.min(30, +b.delay) * 1000; setTimeout(() => { const s1 = db.subs[b.endpoint]; if (s1 && (!me || s1.apt === me)) pushOne(s1, { title: 'Світло Комфорт', body: 'Тест у фоні: сповіщення працює, коли застосунок закритий ✅', tag: 'test', ttl: 300 }).catch(() => {}); }, d); return send(res, 200, { ok: true, delayed: true }); }
+    if (p === '/api/push/test') { const s1 = db.subs[b.endpoint]; if (!s1 || (me && s1.apt !== me)) return send(res, 404, { error: 'no sub' }); const r = [await pushOne(s1, { title: 'Світло Комфорт', body: 'Тестове сповіщення працює ✅', tag: 'test', ttl: 300 })]; return send(res, 200, { ok: r[0] === 'ok', r }); }
   }
   if (p === '/api/apts' && M === 'GET') return send(res, 200, { apts: Object.keys(db.apts).sort(cmpA).concat(DEMO_ON ? [DEMO_ID] : []) });
   if (p === '/api/state' && M === 'GET') {

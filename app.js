@@ -312,7 +312,7 @@ async function pinGo() {
   S.finS = S.pinErr ? 'login' : 'idle'; render();
 }
 // ---------- сповіщення (Web Push) ----------
-const PS = { sub: null, msg: '', busy: false, prefs: null, kinds: null };
+const PS = { sub: null, msg: '', busy: false, prefs: null, kinds: null, quiet: { on: false, from: 23, to: 8 } };
 const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -325,7 +325,7 @@ async function pushInit() {
 function pushCard() {
   let body;
   if (!pushOk()) body = isIos && !standalone() ? '<p class="cap">Щоб отримувати сповіщення на iPhone, додайте сайт на екран «Додому»: кнопка «Поділитися» → «На екран “Додому”», потім відкрийте «Світло» з іконки й увімкніть сповіщення тут.</p>' : '<p class="cap">Цей браузер не підтримує сповіщення.</p>';
-  else if (PS.sub) body = '<p class="cap">Сповіщення увімкнено на цьому пристрої. Що надсилати:</p>' + (PS.prefs ? Object.keys(PS.kinds).map(k => `<label class="prf"><input type="checkbox" data-pk="${k}"${PS.prefs[k] ? ' checked' : ''}><span>${esc(PS.kinds[k])}</span></label>`).join('') : '') + '<div class="btns"><button class="btn" data-a="ptest">Надіслати тестове</button> <button class="btn alt" data-a="ptest10">Тест через 10 с</button> <button class="btn alt" data-a="ptestall">Усі сповіщення (через 10 с)</button> <button class="btn alt" data-a="poff">Вимкнути</button></div>';
+  else if (PS.sub) body = '<p class="cap">Сповіщення увімкнено на цьому пристрої. Що надсилати:</p>' + (PS.prefs ? presetBtns() + Object.keys(PS.kinds).map(k => `<label class="prf"><input type="checkbox" data-pk="${k}"${PS.prefs[k] ? ' checked' : ''}><span>${esc(PS.kinds[k])}</span></label>`).join('') + quietBox() : '') + '<div class="btns"><button class="btn" data-a="ptest">Надіслати тестове</button> <button class="btn alt" data-a="ptest10">Тест через 10 с</button> <button class="btn alt" data-a="ptestall">Усі сповіщення (через 10 с)</button> <button class="btn alt" data-a="poff">Вимкнути</button></div>';
   else body = '<p class="cap">Отримуйте повідомлення, коли зникає чи з’являється світло.</p><div class="btns"><button class="btn" data-a="pon">Увімкнути сповіщення</button></div>';
   return `<section class="c"><div class="ch">${I('bolt')}<span>Сповіщення</span></div>${body}${PS.msg ? '<p class="cap" style="margin-top:8px">' + esc(PS.msg) + '</p>' : ''}</section>`;
 }
@@ -339,13 +339,17 @@ async function pushOn() {
   } catch (e) { PS.msg = 'Не вдалося увімкнути сповіщення: ' + (e && e.message || e); }
   render();
 }
-async function pushPrefs(set) { if (!PS.sub) return; try { const r = await (await fetch('/api/push/prefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint, prefs: set }) })).json(); if (r.prefs) { PS.prefs = r.prefs; PS.kinds = r.kinds; } } catch (_) {} render(); }
+const hOpts = sel => Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === +sel ? ' selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('');
+function presetBtns() { const ks = Object.keys(PS.kinds), all = ks.every(k => PS.prefs[k]), lt = ks.every(k => PS.prefs[k] === (k === 'mode'));
+  return `<div class="btns" style="margin:6px 0 4px"><button class="btn${all ? '' : ' alt'}" data-a="ppall">Усі</button><button class="btn${lt ? '' : ' alt'}" data-a="pplight">Лише світло зникло / з’явилося</button></div>`; }
+function quietBox() { const q = PS.quiet || {}; return `<div class="prf" style="flex-wrap:wrap"><label style="display:flex;align-items:center;gap:10px;flex:1 1 100%"><input type="checkbox" data-pq="on"${q.on ? ' checked' : ''}><span>Не турбувати вночі (без сповіщень)</span></label><span class="cap" style="flex:1 1 100%">Поки вимкнено, події все одно зберігаються в «Останніх подіях».</span><span class="cap">з</span><select data-pq="from">${hOpts(q.from)}</select><span class="cap">до</span><select data-pq="to">${hOpts(q.to)}</select></div>`; }
+async function pushPrefs(set, quiet) { if (!PS.sub) return; try { const r = await (await fetch('/api/push/prefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint, prefs: set, quiet }) })).json(); if (r.prefs) { PS.prefs = r.prefs; PS.kinds = r.kinds; } if (r.quiet) PS.quiet = r.quiet; } catch (_) {} render(); }
 async function pushOff() { try { if (PS.sub) { await fetch('/api/push/unsub', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint }) }); await PS.sub.unsubscribe(); } } catch (_) {} PS.sub = null; PS.msg = 'Сповіщення вимкнено.'; render(); }
 async function pushTest(delay, all) { PS.msg = all ? 'Згорніть застосунок: через ' + delay + ' с прийде серія з усіх типів сповіщень (по одному кожні 2–3 с).' : delay ? 'Згорніть застосунок: сповіщення прийде через ' + delay + ' с.' : 'Надсилаю…'; render(); try { const r = await (await fetch('/api/push/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint, delay: delay || 0, all: !!all }) })).json(); if (r.delayed) return; PS.msg = r.ok ? 'Надіслано. Сповіщення має з’явитися за кілька секунд.' : 'Не вдалося надіслати: ' + (r.r && r.r[0] || r.error || ''); } catch (e) { PS.msg = 'Помилка мережі.'; } render(); }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
-  if (a === 'fmore') { S.feedN = (S.feedN || 10) + 10; render(); } else if (a === 'pon') pushOn(); else if (a === 'poff') pushOff(); else if (a === 'ptest') pushTest(); else if (a === 'ptest10') pushTest(10); else if (a === 'ptestall') pushTest(10, true);
+  if (a === 'ppall' || a === 'pplight') { for (const k of Object.keys(PS.kinds || {})) PS.prefs[k] = a === 'ppall' || k === 'mode'; pushPrefs(PS.prefs); } else if (a === 'fmore') { S.feedN = (S.feedN || 10) + 10; render(); } else if (a === 'pon') pushOn(); else if (a === 'poff') pushOff(); else if (a === 'ptest') pushTest(); else if (a === 'ptest10') pushTest(10); else if (a === 'ptestall') pushTest(10, true);
   else if (a === 'per') { S.per = v; if (S.view === 'stats') render(); }
   else if (a === 'cp') { S.cp = v; render(); }
   else if (a === 'dlg') openDlg();
@@ -370,3 +374,4 @@ document.addEventListener('change', e => { const k = e.target.dataset && e.targe
 // червоний бейдж на іконці: скидається, коли застосунок відкрито
 const clearBadge = () => { try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (_) {} try { if (window.caches) caches.open('badge').then(ch => ch.put('/__badge', new Response('0'))).catch(() => {}); } catch (_) {} };
 clearBadge(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') clearBadge(); }); window.addEventListener('focus', clearBadge);
+document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.pq; if (!k || !PS.quiet) return; PS.quiet[k] = k === 'on' ? e.target.checked : +e.target.value; pushPrefs(undefined, PS.quiet); });
