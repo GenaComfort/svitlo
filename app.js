@@ -368,5 +368,5 @@ setInterval(() => { if (S.apt === '0/0' ? Date.now() - lastLoad >= 4500 : Date.n
 document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.pk; if (!k || !PS.prefs) return; PS.prefs[k] = e.target.checked; pushPrefs(PS.prefs); });
 
 // червоний бейдж на іконці: скидається, коли застосунок відкрито
-const clearBadge = () => { try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (_) {} };
+const clearBadge = () => { try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (_) {} try { if (window.caches) caches.open('badge').then(ch => ch.put('/__badge', new Response('0'))).catch(() => {}); } catch (_) {} };
 clearBadge(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') clearBadge(); }); window.addEventListener('focus', clearBadge);
