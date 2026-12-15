@@ -40,8 +40,15 @@ function evalMode(now) {
   const aptOn = c && !f(c) && Object.values(db.apts).some(A => A.last && now - A.last.ts < STALE);
   return cityOk ? 'city' : genOn || aptOn ? 'gen' : (f(c) || f(g)) ? 'off' : 'unknown';
 }
+function gapMove(items, toFrom) { // toFrom=true: кВт·год провалу в режим «до провалу»; false: у протилежний (переключення джерела)
+  for (const [ik, amt] of Object.entries(items)) { const [a, dk, mk, k] = ik.split('|'), A = db.apts[a]; if (!A) continue; const k2 = k === 'g' ? 'c' : 'g', [x, y] = toFrom ? [k, k2] : [k2, k];
+    A[x] -= amt; A[y] += amt; if (A.d[dk]) { A.d[dk][x] -= amt; A.d[dk][y] += amt; } if (A.m[mk]) { A.m[mk][x] -= amt; A.m[mk][y] += amt; } }
+}
+const GAP_INV_MIN = 15; // скільки хвилин провалу зв'язку вважаємо переключенням джерела
 function setMode(m, now) {
   if (m === db.mode) return;
+  const n0 = now; // справжній час виклику (now нижче може зсуватися для початку генератора)
+  if ((m === 'unknown' || m === 'off') && (db.mode === 'city' || db.mode === 'gen') && !db.gapAcc) db.gapAcc = { from: db.mode, since: now, items: {} }; // початок провалу зв'язку
   // зв'язок з роутером зникає на ~1,5 хв після відключення міста: початок генератора ставимо за останнім пакетом датчика міста
   const cd = db.dev.city; if (m === 'gen' && db.mode !== 'gen' && cd && now - cd.ts >= STALE && cd.ts > (db.modeSince || 0) - 36e5) now = Math.min(now, cd.ts + 30000);
   const last = db.periods[db.periods.length - 1];
@@ -61,44 +68,36 @@ function setMode(m, now) {
     }
     if (!pr || pr.m !== m) db.lastReal = { m, since: now };
   }
-  if (m === 'gen' || m === 'city') for (const key of Object.keys(vopen)) if (key.startsWith(m === 'gen' ? 'city' : 'generator')) { vopen[key].e = now; delete vopen[key]; touch(); } // подія іншого джерела завершується при зміні режиму
+  if (m === 'gen' || m === 'city') { // зв'язок відновився: якщо режим не змінювався, кВт·год провалу повертаємо в нього ж
+    if (db.gapAcc) { const G = db.gapAcc, rev = m === G.from; delete db.gapAcc; if (rev) gapMove(G.items, true); db.gapPrev = { G, rev, until: n0 + 2 * 60000 }; }
+    else if (db.gapPrev) { const P = db.gapPrev; delete db.gapPrev; if (n0 <= P.until) { const want = m === P.G.from; if (want !== P.rev) gapMove(P.G.items, want); } } // датчики квартир озвалися раніше за D101: короткий хибний режим і виправлення
+  }
   db.mode = m; db.modeSince = now; touch();
 }
 
-// ---------- журнал стрибків напруги ----------
-const vopen = {}; for (const e of db.vlog) if (e.e == null) vopen[e.src + 'ABC'.indexOf(e.ph)] = e;
-function vwatch(src, v, ts) {
-  if (!v.length) return; const mx = Math.max(...v);
-  v.forEach((x, i) => {
-    const key = src + i; let k = null;
-    if (x < 50 && mx > 150) k = 'loss'; else if (x >= 50 && x < 207) k = 'sag'; else if (x > 253) k = 'swell';
-    const o = vopen[key];
-    if (o && (!k || k !== o.k)) { o.e = ts; delete vopen[key]; touch(); }
-    if (k && !vopen[key]) { const e = { s: ts, e: null, k, ph: 'ABC'[i] || String(i + 1), v: x, src }; db.vlog.push(e); vopen[key] = e; if (db.vlog.length > 200) db.vlog.shift(); touch(); }
-    else if (k && vopen[key]) { const e = vopen[key]; e.v = k === 'swell' ? Math.max(e.v, x) : Math.min(e.v, x); }
-  });
-}
-// ---------- прийом даних від датчиків ----------
 function ingest(it, now) {
   let av = null;
   const dev = String(it.device || ''), ts = Math.min(+it.ts || now, now);
   if (dev === 'city' || dev === 'generator') {
     const arr = x => (Array.isArray(x) ? x : []).map(Number).filter(Number.isFinite);
     db.dev[dev] = { ts, p: +it.power_kw || 0, v: arr(it.voltage), e: +it.total_kwh || 0, c: arr(it.current), pk: arr(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null };
-    if (dev === 'generator') vwatch(dev, db.dev[dev].v, ts); // D101 (місто) лише сигнал наявності міста; журнал напруги ведуть квартири
   } else if (dev.startsWith('apt:')) {
     const a = dev.slice(4).trim(); if (!a || a === DEMO_ID) return;
     const A = db.apts[a] || (db.apts[a] = { city0: 0, gen0: 0, c: 0, g: 0, d: {}, m: {} });
     const tot = +it.total_kwh, prev = A.last;
     let delta = 0; if (prev && Number.isFinite(tot) && tot >= prev.t) delta = tot - prev.t;
-    const k = db.mode === 'gen' ? 'g' : 'c', dk = dstr(ts), mk = dk.slice(0, 7);
+    const dk = dstr(ts), mk = dk.slice(0, 7), G = db.gapAcc; let k = db.mode === 'gen' ? 'g' : 'c';
+    if (db.mode !== 'gen' && db.mode !== 'city' && G) { // провал зв'язку = джерело вже переключилося: був місто → пишемо генератору і навпаки (до GAP_INV_MIN хв)
+      if (ts - G.since <= GAP_INV_MIN * 6e4) { k = G.from === 'city' ? 'g' : 'c'; if (delta > 0) { const ik = a + '|' + dk + '|' + mk + '|' + k; G.items[ik] = (G.items[ik] || 0) + delta; } }
+      else k = G.from === 'city' ? 'c' : 'g';
+    }
     A[k] += delta; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += delta; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += delta;
     { const ar = x => (Array.isArray(x) ? x : []).map(Number).filter(Number.isFinite); A.last = { ts, t: Number.isFinite(tot) ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0, v: ar(it.voltage), c: ar(it.current), pk: ar(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null }; }
-    if (Array.isArray(it.voltage)) { const vv = it.voltage.map(Number).filter(Number.isFinite); vwatchApt(a, vv, ts); av = [a, vv, ts]; }
+    if (Array.isArray(it.voltage)) { const vv = it.voltage.map(Number).filter(Number.isFinite); av = [a, vv, ts]; }
     if (A.pkd !== dk) { A.pkd = dk; A.pkv = 0; } A.pkv = Math.max(A.pkv || 0, +it.power_kw || 0);
   } else return;
   db.lastIngest = now; touch(); setMode(evalMode(now), now);
-  if (av && (db.mode === 'gen' || db.mode === 'city')) vwatchGen(av[0], av[1], av[2], db.mode === 'gen' ? 'generator' : 'city'); // режим вже оновлено
+  if (av) vwatchApt(av[0], av[1], av[2]); // режим вже оновлено: джерело запису журналу = поточний режим
 }
 
 // ---------- стан для сторінки ----------
@@ -138,6 +137,10 @@ function aggHouse(now) {
   for (const l of L) { p += l.p || 0; if (l.f != null) { fs += l.f; fn++; } if (l.pf != null) { pfs += l.pf; pfn++; } }
   return { v, c, pk, p: +p.toFixed(2), f: fn ? +(fs / fn).toFixed(2) : null, pf: pfn ? +(pfs / pfn).toFixed(2) : null, hasC: c.some(x => x > 0), n: L.length };
 }
+function genMeterOut(now) { // лічильник моточасів на панелі генератора: введене значення + моточаси за датчиками після введення
+  const m = db.genMeter; if (!m) return null; const add = hoursIn(m.ts, now).gen / 60;
+  return { v: m.v, ts: m.ts, cur: Math.round(m.v + add), add: Math.round(add * 10) / 10 };
+}
 function sysData(now, mode, apts) {
   const td = dstr(now), mk = td.slice(0, 7), act = mode === 'gen' ? 'gen' : 'city', dev = db.dev[act === 'gen' ? 'generator' : 'city'];
   const ag = aggHouse(now), agOk = !!(ag && ag.c.length && ag.hasC), real = agOk || !!(dev && now - dev.ts < STALE && dev.c && dev.c.length);
@@ -167,11 +170,9 @@ function sysData(now, mode, apts) {
     for (let i = 29; i >= 0; i--) { const k = dstr(now - i * 864e5); mon.push({ d: k.slice(8) + '.' + k.slice(5, 7), p: +(15 + 4 * Math.sin(i / 3) + 4 * Math.sin(i * 1.7) + (i % 7 === 0 ? 3 : 0)).toFixed(1) }); }
   }
   const wkd = mon.slice(-7).map((m, i) => ({ d: WD[new Date(mid(now - (6 - i) * 864e5) + 12 * 36e5).getUTCDay()], p: m.p }));
-  const vlog = db.vlog.slice(-15).reverse().map(e => ({ s: e.s, e: e.e, k: e.k, ph: e.ph, v: e.v, src: e.src })), vDemo = !vlog.length;
-  if (vDemo) [[3.2, 0.1, 'sag', 'B', 198], [9.5, 0.05, 'swell', 'A', 257], [27, 0.3, 'sag', 'C', 187]].forEach(([ago, dur, k, ph, v]) => vlog.push({ s: now - ago * 36e5, e: now - (ago - dur) * 36e5, k, ph, v, src: 'city' }));
   const gDays = []; for (let i = 6; i >= 0; i--) { const a = mid(now - i * 864e5), b = Math.min(a + 864e5, now); gDays.push({ d: WD[new Date(a + 12 * 36e5).getUTCDay()], min: b > a ? hoursIn(a, b).gen : 0 }); }
-  const ghDemo = !db.periods.length, mAll = Object.values(db.months).filter(m => !m.bal), gh = { demo: ghDemo, days: ghDemo ? [150, 60, 210, 0, 95, 180, 75].map((min, i) => ({ d: gDays[i].d, min })) : gDays, last: mAll.length ? { title: mAll[mAll.length - 1].title, v: mAll[mAll.length - 1].moto } : null, all: mAll.reduce((q, m) => q + (m.moto || 0), 0) };
-  return { cmp, wk: wkd, mo: mon, vlog, vDemo, gh, demo: !real, enDemo, hDemo, src: act, p, capKw, loadPct: act === 'gen' ? Math.min(100, Math.round(p / capKw * 100)) : 0, phases: v.map((x, i) => { const sa = c.reduce((q, z) => q + z, 0), sk = pk.reduce((q, z) => q + z, 0); return { v: x, a: c[i] || 0, kw: pk[i] || 0, pct: sa ? Math.round((c[i] || 0) / sa * 100) : 0, kpct: sk ? Math.round((pk[i] || 0) / sk * 100) : 0 }; }), freq: f, pf, inputA: INPUT_A, en,
+  const ghDemo = !db.periods.length, mAll = Object.values(db.months).filter(m => !m.bal), gh = { demo: ghDemo, days: ghDemo ? [150, 60, 210, 0, 95, 180, 75].map((min, i) => ({ d: gDays[i].d, min })) : gDays, last: mAll.length ? { title: mAll[mAll.length - 1].title, v: mAll[mAll.length - 1].moto } : null, all: mAll.reduce((q, m) => q + (m.moto || 0), 0), meter: genMeterOut(now) };
+  return { cmp, wk: wkd, mo: mon, gh, demo: !real, enDemo, hDemo, src: act, p, capKw, loadPct: act === 'gen' ? Math.min(100, Math.round(p / capKw * 100)) : 0, phases: v.map((x, i) => { const sa = c.reduce((q, z) => q + z, 0), sk = pk.reduce((q, z) => q + z, 0); return { v: x, a: c[i] || 0, kw: pk[i] || 0, pct: sa ? Math.round((c[i] || 0) / sa * 100) : 0, kpct: sk ? Math.round((pk[i] || 0) / sk * 100) : 0 }; }), freq: f, pf, inputA: INPUT_A, en,
     tariff: mo ? mo.final : null, fuel: mo && mo.moto > 0 ? { lph: +(mo.fuelL / mo.moto).toFixed(1), price: mo.price } : null, hist };
 }
 function demoFeed(now) {
@@ -214,7 +215,9 @@ function state(aptQ) {
   }
   const mo = db.months[Object.keys(db.months).filter(k => !db.months[k].bal).sort().pop() || ''] || null;
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final, idle: mo.idle, idleApt: mo.idleApt, otherAll: mo.otherAll, otherApt: mo.otherApt, kwh: mo.tot ? mo.tot.c : 0, avgKw: mo.avgKw || (mo.moto && mo.tot ? +(mo.tot.c / mo.moto).toFixed(2) : 0), lph: mo.lph || (mo.moto ? +(mo.fuelL / mo.moto).toFixed(2) : 0), lpk: mo.lpk || (mo.tot && mo.tot.c ? +(mo.fuelL / mo.tot.c).toFixed(3) : 0) } : null;
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, gen, fin: monthsInfo(), events, history, week, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  const avlog = ((A && A.vlog) || []).slice(-10).reverse().map(e => ({ s: e.s, e: e.e, k: e.k, ph: e.ph, v: e.v, src: e.src || 'city' }));
+  if (isDemo && !avlog.length) [[3.2, 0.1, 'sag', 'B', 198, 'city'], [9.5, 0.05, 'swell', 'A', 257, 'generator'], [27, 0.3, 'sag', 'C', 187, 'city']].forEach(([ago, d, k, ph, v, src]) => avlog.push({ s: now - ago * 36e5, e: now - (ago - d) * 36e5, k, ph, v, src, demo: true }));
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', hours, outs, cmpD, gen, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -383,16 +386,6 @@ function pushSoon(now) {
       pushTo(() => true, { k: 'soon', title: '⏰ Скоро відключення', body: 'Через ' + Math.max(1, Math.round((t - now) / 6e4)) + ' хв за графіком (о ' + hhmm(q[0]) + ') • генератор ' + hhmm(q[0]) + '–' + hhmm(q[1]), tag: 'soon' }).catch(() => {}); touch(); } }
   for (const k of Object.keys(db.sched.soon)) if (k.slice(0, 10) < yd) delete db.sched.soon[k];
 }
-function vwatchGen(a, vs, ts, src) { // журнал напруги будинку веде D103 квартир; джерело («місто»/«генератор») визначає режим (зелений/жовтий). Одна подія на фазу на весь будинок
-  if (!vs.length) return; const mx = Math.max(...vs);
-  vs.forEach((x, i) => {
-    const key = src + i; let k = null;
-    if (x < 50 && mx > 150) k = 'loss'; else if (x >= 50 && x < 207) k = 'sag'; else if (x > 253) k = 'swell';
-    const o = vopen[key];
-    if (o) { if (k === o.k) o.v = k === 'swell' ? Math.max(o.v, x) : Math.min(o.v, x); else if (o.own === a) { o.e = ts; delete vopen[key]; touch(); } }
-    if (k && !vopen[key]) { const e = { s: ts, e: null, k, ph: 'ABC'[i] || String(i + 1), v: x, src, own: a }; db.vlog.push(e); vopen[key] = e; if (db.vlog.length > 200) db.vlog.shift(); touch(); }
-  });
-}
 const vaOpen = {};
 function vwatchApt(a, vs, ts) {
   const A = a === DEMO_ID ? db.demoApt : db.apts[a]; if (!A || !vs.length) return; const mx = Math.max(...vs);
@@ -402,7 +395,7 @@ function vwatchApt(a, vs, ts) {
     const o = vaOpen[key];
     if (o && (!k || k !== o.k)) { o.e = ts; delete vaOpen[key]; }
     if (k && !vaOpen[key]) {
-      const ph = vs.length > 1 ? 'ABC'[i] : '', e = { s: ts, e: null, k, ph, v: x }; A.vlog = A.vlog || []; A.vlog.push(e); if (A.vlog.length > 30) A.vlog.shift(); vaOpen[key] = e; touch();
+      const ph = vs.length > 1 ? 'ABC'[i] : '', mm = db.mode === 'gen' || db.mode === 'city' ? db.mode : (db.lastReal ? db.lastReal.m : 'city'), e = { s: ts, e: null, k, ph, v: x, src: mm === 'gen' ? 'generator' : 'city' }; A.vlog = A.vlog || []; A.vlog.push(e); if (A.vlog.length > 30) A.vlog.shift(); vaOpen[key] = e; touch();
       if (k === 'loss' || !A.vpN || ts - A.vpN > 30 * 6e4) { A.vpN = ts; const pf = ph ? ' на фазі ' + ph : '';
         const vm = { k: 'volt', title: (k === 'loss' ? '🚨 ' : '⚠️ ') + 'Напруга у квартирі', body: k === 'loss' ? 'Зникла напруга' + pf : (k === 'sag' ? 'Просадка напруги: ' : 'Підвищена напруга: ') + Math.round(x) + ' В' + pf + ' • норма 207–253 В', tag: 'volt' };
         addFeed(vm.title, vm.body, a); pushTo(s => s.apt === a, vm).catch(() => {}); }
@@ -481,13 +474,17 @@ async function handle(req, res) {
   }
   if (p.startsWith('/api/admin/')) {
     if (!isAdm()) return send(res, 401, { error: 'admin' });
-    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY }); }
+    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now) }); }
     if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
     if (p === '/api/admin/month' && M === 'GET') { const m = db.months[u.searchParams.get('id') || '']; return m ? send(res, 200, m) : send(res, 404, { error: 'Місяць не знайдено' }); }
     if (p === '/api/admin/month' && M === 'POST') {
       const d = await json(req, 5e6);
       if (!/^\d{4}-\d{2}$/.test(d.id || '') || !Array.isArray(d.apts) || !d.apts.length || !d.apts.every(x => typeof x.a === 'string' && ['s', 'b', 'e', 'c', 'm', 'o', 't', 'r'].every(k => Number.isFinite(x[k])))) return send(res, 400, { error: 'Некоректні дані місяця' });
       applyMonth(d); return send(res, 200, { ok: true, id: d.id, apts: d.apts.length });
+    }
+    if (p === '/api/admin/genmeter' && M === 'POST') {
+      const d = await json(req, 1e4), v = Math.round(+d.v * 10) / 10; if (!Number.isFinite(v) || v < 0 || v > 1e6) return send(res, 400, { error: 'Некоректне значення' });
+      db.genMeter = { v, ts: Date.now() }; touch(); return send(res, 200, { ok: true, genMeter: genMeterOut(Date.now()) });
     }
     if (p === '/api/admin/autosched' && M === 'POST') return send(res, 200, await autoSched());
     if (p === '/api/admin/schedule' && M === 'POST') {
@@ -509,7 +506,6 @@ async function handle(req, res) {
       if (!n || typeof n.apts !== 'object' || typeof n.months !== 'object' || typeof n.pins !== 'object' || !Array.isArray(n.periods)) return send(res, 400, { error: 'Це не схоже на резервну копію Світла' });
       try { fs.copyFileSync(DBF, DBF + '.bak'); } catch (_) {}
       for (const k of Object.keys(db)) delete db[k]; Object.assign(db, { dev: {}, events: [], hist: [], histH: [], vlog: [], logins: [], sched: { group: '15.1', days: {} }, mode: 'unknown', modeSince: Date.now(), lastIngest: 0 }, n);
-      for (const k of Object.keys(vopen)) delete vopen[k]; for (const e of db.vlog) if (e.e == null) vopen[e.src + 'ABC'.indexOf(e.ph)] = e;
       touch(); save(); return send(res, 200, { ok: true, apts: Object.keys(db.apts).length, months: Object.keys(db.months).length });
     }
     if (p === '/api/admin/apt' && M === 'POST') {
