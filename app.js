@@ -172,6 +172,8 @@ async function load() {
     } else {
       if (!r.ok) throw 0;
       S.st = await r.json(); S.at = Date.now(); S.err = 0; S.auth = true;
+      const pv = new URLSearchParams(location.search).get('preview'); // ?preview=city або ?preview=gen: лише перегляд інтерфейсу
+      if (pv === 'city' || pv === 'gen') { S.st.mode = pv; S.st.est = false; S.st.since = S.st.since || Date.now(); }
       if (S.st.me) { S.apt = S.st.me; try { localStorage.setItem('apt', S.apt); } catch (_) {} }
     }
   } catch (e) { S.err = 1; }
