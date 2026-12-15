@@ -48,8 +48,18 @@ function setMode(m, now) {
   if (last && last.src === 'city' && last.e != null && last.e > now) last.e = now;
   if (last && last.e == null) last.e = now;
   if (m === 'city' || m === 'gen') db.periods.push({ s: now, e: null, src: m });
-  if (m !== 'unknown' && db.mode !== 'unknown') { db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift(); }
-  if ((m === 'city' || m === 'gen') && db.mode !== 'unknown' && db.mode !== m && Object.keys(db.subs || {}).length) pushTo(() => true, m === 'gen' ? { title: 'Світла міста немає', body: 'Працює генератор', tag: 'mode' } : { title: 'Світло з’явилося', body: 'Живлення від міської мережі', tag: 'mode' }).catch(() => {});
+  if (m === 'off' && db.mode !== 'unknown') { db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift(); }
+  if (m === 'city' || m === 'gen') {
+    const pr = db.lastReal; // останній відомий режим (пауза «невідомо» не скидає)
+    if (pr && pr.m !== m) {
+      db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift();
+      if (Object.keys(db.subs || {}).length) {
+        const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since);
+        pushTo(() => true, m === 'gen' ? { title: 'Світла міста немає', body: 'Працює генератор · перед цим світло було ' + was, tag: 'mode' } : { title: 'Світло з’явилося', body: 'Міська мережа · світла не було ' + was, tag: 'mode' }).catch(() => {});
+      }
+    }
+    if (!pr || pr.m !== m) db.lastReal = { m, since: now };
+  }
   db.mode = m; db.modeSince = now; touch();
 }
 
