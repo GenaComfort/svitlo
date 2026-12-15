@@ -400,7 +400,9 @@ function tgPosts(html) {
 }
 // Повертає { date:'YYYY-MM-DD', segs:[[start,end],...] } або null
 function parseGroupPost(p, group) {
-  const lines = p.text.split('\n').map(x => x.trim()), re = new RegExp('^\\W*' + group.replace('.', '\\.') + '\\s*черг', 'i'), anyQ = /^\W*\d{1,2}\.\d\s*черг/i;
+  const lines = p.text.split('\n').map(x => x.trim()), anyQ = /^\W*\d{1,2}\.\d(?:\s*(?:,|та|і|и|\/|-)\s*\d{1,2}\.\d)*\s*черг/i;
+  // рядок може перелічувати кілька черг: «5.1, 15.1 та 16.1 черги»
+  const re = { test: l => anyQ.test(l) && (l.replace(/черг.*/i, '').match(/\d{1,2}\.\d/g) || []).includes(group) };
   const i0 = lines.findIndex(l => re.test(l)); if (i0 < 0) return null;
   const firstQ = lines.findIndex(l => anyQ.test(l)), head = lines.slice(0, firstQ < 0 ? i0 : firstQ).join(' ');
   const yr = +dstr(p.ts).slice(0, 4); let mo, dy;
@@ -408,11 +410,10 @@ function parseGroupPost(p, group) {
   if (a) { dy = +a[1]; mo = MONTHS_UK.indexOf(a[2].toLowerCase()) + 1; } else if (b) { dy = +b[1]; mo = +b[2]; } else return null;
   if (mo < 1 || mo > 12 || dy < 1 || dy > 31) return null;
   const pm = +dstr(p.ts).slice(5, 7), year = mo + 6 < pm ? yr + 1 : mo - 6 > pm ? yr - 1 : yr;
-  const segs = [];
-  for (let i = i0 + 1; i < lines.length && !anyQ.test(lines[i]); i++) {
-    const r = lines[i].match(/(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})/); if (!r) continue;
-    const s = +r[1] + r[2] / 60; let e = +r[3] + r[4] / 60; if (e === 0) e = 24;
-    if (e > s) segs.push([s, e]); else { segs.push([s, 24]); }
+  const segs = [], TR = /(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})/g;
+  for (let i = i0; i < lines.length && (i === i0 || !anyQ.test(lines[i])); i++) {
+    const ln = i === i0 ? lines[i].replace(/^.*?черг\S*/i, '') : lines[i];
+    for (const t of ln.matchAll(TR)) { const s0 = +t[1] + t[2] / 60; let e0 = +t[3] + t[4] / 60; if (e0 === 0) e0 = 24; segs.push([s0, e0 > s0 ? e0 : 24]); }
   }
   if (!segs.length) return null;
   return { date: year + '-' + String(mo).padStart(2, '0') + '-' + String(dy).padStart(2, '0'), segs };
