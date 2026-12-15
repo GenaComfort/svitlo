@@ -85,9 +85,17 @@ function state(aptQ) {
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
   const dayOf = k => db.sched.days[k] ? { segs: db.sched.days[k] } : null, lab = k => k.slice(8) + '.' + k.slice(5, 7);
   const hours = { day: hoursIn(mid(now), now), month: hoursIn(mid(now) - (+o.day - 1) * 864e5, now), all: hoursIn(0, now) };
+  // Немає даних від датчиків: орієнтовно визначаємо джерело за графіком відключень
+  let mode = db.mode, since = db.modeSince, est = false;
+  if (mode === 'unknown' && db.sched.days[td] && db.sched.days[td].length >= 0) {
+    const segs = db.sched.days[td], h = hnow(now), m0 = mid(now), ys = db.sched.days[yd], yl = ys && ys[ys.length - 1], cur = segs.find(q => q[0] <= h && h < q[1]);
+    est = true;
+    if (cur) { mode = 'gen'; since = m0 + cur[0] * 3600e3; if (cur[0] === 0 && yl && yl[1] >= 24) since = m0 - (24 - yl[0]) * 3600e3; }
+    else { mode = 'city'; const prev = segs.filter(q => q[1] <= h).pop(); since = prev ? m0 + prev[1] * 3600e3 : (yl && yl[1] < 24 ? m0 - (24 - yl[1]) * 3600e3 : m0); }
+  }
   const mo = db.months[Object.keys(db.months).sort().pop()];
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final } : null;
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode: db.mode, since: db.modeSince, updated: db.lastIngest, genNom: GEN_KW, apts, house, voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: db.mode === 'gen' ? 'gen' : 'city', hours, events, history, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, updated: db.lastIngest, genNom: GEN_KW, apts, house, voltage: src && now - src.ts < STALE ? src.v : [], voltSrc: mode === 'gen' ? 'gen' : 'city', hours, events, history, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;

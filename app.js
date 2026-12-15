@@ -50,7 +50,7 @@ function nxt() {
 }
 function statusCard() {
   const s = S.st, m = s.mode, nx = nxt();
-  const since = m === 'unknown' ? 'датчики не передають дані' : `з ${hm(s.since)} · вже ${dur((nowTs() - s.since) / 6e4)}`;
+  const since = m === 'unknown' ? 'датчики не передають дані' : `${s.est ? 'за графіком · ' : ''}з ${hm(s.since)} · вже ${dur((nowTs() - s.since) / 6e4)}`;
   return `<div class="st"><span class="si">${I(m === 'gen' ? 'gen' : 'pylon', 24)}</span><div class="sx"><b>${NM[m]}</b><span>${since}</span></div><button class="gb" data-a="dlg" aria-label="Графік відключень">${I('cc', 22)}<span>графік</span></button>${nx ? `<span class="nx">${I('clock', 12)}<span>${nx}</span></span>` : ''}</div>`;
 }
 function loginScr() {
