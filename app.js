@@ -246,20 +246,21 @@ ${finExtra()}
 }
 
 // ---------- графік відключень ----------
-function day(title, segs, now) {
+const updLbl = ts => { if (!ts) return ''; const o = { timeZone: 'Europe/Kyiv' }, d = new Date(ts), same = d.toLocaleDateString('uk-UA', o) === new Date().toLocaleDateString('uk-UA', o); return `<div class="cap" style="font-size:11.5px;margin:2px 0 6px">Оновлено ${same ? '' : d.toLocaleDateString('uk-UA', { ...o, day: '2-digit', month: '2-digit' }) + ' '}о ${d.toLocaleTimeString('uk-UA', { ...o, hour: '2-digit', minute: '2-digit' })}</div>`; };
+function day(title, segs, now, upd) {
   let tot = 0, out = [], p = 0;
   segs.forEach(([s, e]) => { if (s > p) out.push([p, s, 0]); out.push([s, e, 1]); p = e; tot += e - s; });
   if (p < 24) out.push([p, 24, 0]);
   const pr = Math.round(tot / 24 * 100);
   const bar = segs.map(([s, e]) => `<span style="left:${s / 24 * 100}%;width:${(e - s) / 24 * 100}%"></span>`).join('') + (now == null ? '' : `<em style="left:${now / 24 * 100}%"></em>`);
-  return `<div><b>${title}</b><div class="tl">${bar}</div><div class="cap tk"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>${out.map(([s, e, k]) => `<div class="row"><span class="rl"><i class="dt" style="background:${k ? 'var(--red)' : 'var(--ok-dot)'}"></i>${t2(s)}–${t2(e)}</span><span class="cap">${du(e - s)}</span></div>`).join('')}<div class="cap" style="margin-top:12px">Разом за добу</div><div class="two sm"><div class="bad"><div class="cap">Без світла</div><b>${du(tot)} · ${pr}%</b></div><div class="good"><div class="cap">Зі світлом</div><b>${du(24 - tot)} · ${100 - pr}%</b></div></div></div>`;
+  return `<div><b>${title}</b>${updLbl(upd)}<div class="tl">${bar}</div><div class="cap tk"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>${out.map(([s, e, k]) => `<div class="row"><span class="rl"><i class="dt" style="background:${k ? 'var(--red)' : 'var(--ok-dot)'}"></i>${t2(s)}–${t2(e)}</span><span class="cap">${du(e - s)}</span></div>`).join('')}<div class="cap" style="margin-top:12px">Разом за добу</div><div class="two sm"><div class="bad"><div class="cap">Без світла</div><b>${du(tot)} · ${pr}%</b></div><div class="good"><div class="cap">Зі світлом</div><b>${du(24 - tot)} · ${100 - pr}%</b></div></div></div>`;
 }
 const noDay = (t, txt) => `<div><b>${t}</b><div class="note ctr" style="margin-top:10px">${I('clock', 22)}<br><b style="color:var(--tx)">${txt}</b></div></div>`;
 function openDlg() {
   const s = S.st; if (!s) return;
   const n = nowH(), td = s.sched.today, tm = s.sched.tomorrow;
-  const a = td ? day('Сьогодні, ' + s.sched.todayLabel, td.segs, n) : noDay('Сьогодні, ' + s.sched.todayLabel, 'Графіка на сьогодні ще немає');
-  const b = tm ? day('Завтра, ' + s.sched.tomorrowLabel, tm.segs) : noDay('Завтра, ' + s.sched.tomorrowLabel, 'Графіка на завтра ще немає<br><span class="cap" style="font-weight:400">Зазвичай він з’являється близько 21–22 години вечора</span>');
+  const a = td ? day('Сьогодні, ' + s.sched.todayLabel, td.segs, n, td.upd) : noDay('Сьогодні, ' + s.sched.todayLabel, 'Графіка на сьогодні ще немає');
+  const b = tm ? day('Завтра, ' + s.sched.tomorrowLabel, tm.segs, null, tm.upd) : noDay('Завтра, ' + s.sched.tomorrowLabel, 'Графіка на завтра ще немає<br><span class="cap" style="font-weight:400">Зазвичай він з’являється близько 21–22 години вечора</span>');
   let now = '';
   if (td) {
     const cur = td.segs.find(q => q[0] <= n && n < q[1]);

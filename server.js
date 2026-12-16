@@ -197,7 +197,7 @@ function state(aptQ) {
   if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
   let gen = null; if (A) { let w = 0; for (let i = 0; i < 7; i++) w += (A.d[dstr(now - i * 864e5)] || { g: 0 }).g; gen = { d: (A.d[td] || { g: 0 }).g, y: (A.d[yd] || { g: 0 }).g, w, m: (A.m[mk] || { g: 0 }).g, pm: (A.m[dstr(now - +o.day * 864e5).slice(0, 7)] || { g: 0 }).g }; }
-  const dayOf = k => db.sched.days[k] ? { segs: db.sched.days[k] } : null, lab = k => k.slice(8) + '.' + k.slice(5, 7);
+  const dayOf = k => db.sched.days[k] ? { segs: db.sched.days[k], upd: (db.sched.pub || {})[k] || 0 } : null, lab = k => k.slice(8) + '.' + k.slice(5, 7);
   const t0m = mid(now) - (+o.day - 1) * 864e5, t0w = mid(now) - 6 * 864e5, t0y = mid(now) - 364 * 864e5;
   const lastD = mid(now) - +o.day * 864e5, pmId = dstr(lastD + 12 * 36e5).slice(0, 7), pmDays = +dstr(lastD + 12 * 36e5).slice(8), pmS = lastD - (pmDays - 1) * 864e5;
   let pmGen = hoursIn(pmS, t0m).gen; if (!pmGen && db.months[pmId] && db.months[pmId].moto) pmGen = Math.round(db.months[pmId].moto * 60);
@@ -502,7 +502,7 @@ async function handle(req, res) {
     if (p === '/api/admin/autosched' && M === 'POST') { const r = await autoSched(); if (YASNO.on) await yasnoSched(); return send(res, 200, r); }
     if (p === '/api/admin/schedule' && M === 'POST') {
       const b = await json(req), r = parseSchedule(String(b.text || ''), Date.now()); if (!Object.keys(r.days).length) return send(res, 422, { error: 'Не знайдено «Сьогодні, дд.мм» або «Завтра, дд.мм» з інтервалами' });
-      Object.assign(db.sched.days, r.days); if (r.group) db.sched.group = r.group; touch(); save(); return send(res, 200, { ok: true, days: r.days, group: db.sched.group });
+      Object.assign(db.sched.days, r.days); db.sched.pub = db.sched.pub || {}; for (const k of Object.keys(r.days)) db.sched.pub[k] = Date.now(); if (r.group) db.sched.group = r.group; touch(); save(); return send(res, 200, { ok: true, days: r.days, group: db.sched.group });
     }
     if (p === '/api/admin/summary') {
       const ids = Object.keys(db.months).sort(), id = ids[ids.length - 1]; if (!id) return send(res, 200, { none: true });
@@ -618,9 +618,9 @@ function schedObserve(src, date, segs, ts) { // журнал: хто з джер
   if (!e) { e = { date, sig, txt: segsText(segs), first: { src, ts }, second: null, init: !(schedSeen.tg && schedSeen.yasno) }; db.schedLog.push(e); if (db.schedLog.length > 40) db.schedLog.shift(); touch(); }
   else if (!e.second && e.first.src !== src) { e.second = { src, ts }; touch(); }
 }
-function applySched(src, date, segs, now) { // застосувати графік дня з джерела; повертає true, якщо щось змінилося
+function applySched(src, date, segs, now, pub) { // застосувати графік дня з джерела; повертає true, якщо щось змінилося
   const prev = db.sched.days[date]; if (prev && JSON.stringify(prev) === JSON.stringify(segs)) return false;
-  db.sched.days[date] = segs; touch(); notifySched([date], now, { [date]: prev }); return true;
+  db.sched.days[date] = segs; (db.sched.pub = db.sched.pub || {})[date] = pub || now; touch(); notifySched([date], now, { [date]: prev }); return true;
 }
 const YASNO = { region: E.YASNO_REGION || '3', dso: E.YASNO_DSO || '301', on: E.YASNO_SCHED !== '0', every: Math.max(20, +E.YASNO_POLL_SEC || 60), fails: 0, next: 0 };
 async function yasnoSched() {
@@ -638,7 +638,7 @@ async function yasnoSched() {
       schedObserve('yasno', date, segs, now);
       const had = !!db.sched.days[date], fresh = date in db.yasno.upd && db.yasno.upd[date] !== upd; db.yasno.upd[date] = upd;
       // застосовуємо лише нову публікацію самого «Ясно» (updatedOn змінився) або день без даних; застарілу відповідь не накладаємо на новіший пост каналу
-      if (fresh || !had) if (applySched('yasno', date, segs, now)) changed.push(date);
+      if (fresh || !had) if (applySched('yasno', date, segs, now, upd || now)) changed.push(date);
     }
     db.yasno.seen = true; db.yasno.ts = now; db.yasno.ok = true; db.yasno.msg = changed.length ? 'Оновлено: ' + changed.join(', ') : 'Нових змін немає'; db.yasno.updatedOn = g.updatedOn; YASNO.fails = 0;
   } catch (e) { YASNO.fails++; db.yasno.ts = now; db.yasno.ok = false; db.yasno.msg = e.message || String(e); }
@@ -656,7 +656,7 @@ async function autoSched() {
     const latest = {};
     for (const p of posts.sort((x, y) => x.id - y.id)) {
       const g = parseGroupPost(p, group); if (!g || g.date < today) continue; latest[g.date] = { g, p };
-      if ((db.schedIds[g.date] || 0) < p.id) { if (!(g.date in prev)) prev[g.date] = db.sched.days[g.date]; db.sched.days[g.date] = g.segs; db.schedIds[g.date] = p.id; upd.push(g.date); }
+      if ((db.schedIds[g.date] || 0) < p.id) { if (!(g.date in prev)) prev[g.date] = db.sched.days[g.date]; db.sched.days[g.date] = g.segs; (db.sched.pub = db.sched.pub || {})[g.date] = Math.min(p.ts || now, now); db.schedIds[g.date] = p.id; upd.push(g.date); }
     }
     for (const { g, p } of Object.values(latest)) schedObserve('tg', g.date, g.segs, Math.min(p.ts || now, now));
     schedSeen.tg = true;
