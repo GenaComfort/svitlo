@@ -92,6 +92,7 @@ function home() {
   if (pmv && fc) { const d = dpct(fc, pmv); bd.push([d <= 0 ? 'ok' : 'warn', `${d <= 0 ? '−' : '+'}${Math.abs(d)}% до минулого місяця (прогноз)`]); }
   const wT = wdn(s.now.ts), wY = wdn(s.now.ts - 864e5);
   const cmpC = `<section class="c"><div class="ch">${I('chart')}<span>Порівняння</span>${dmb}</div>
+<div class="cap" style="margin:2px 0 4px">Усе споживання: місто + генератор разом</div>
 <div class="row"><span>Сьогодні, ${esc(wT)}</span><b>${f1(a.today)} кВт·год</b></div>
 <div class="row"><span>${esc(wT[0].toUpperCase() + wT.slice(1))} минулого тижня</span><b>${f1(cd.lw)} кВт·год</b></div>
 <div class="row"><span>Вчора, ${esc(wY)}</span><b>${f1(cd.y1)} кВт·год ${cd.y8 ? dl(cd.y1, cd.y8) : ''}</b></div>
