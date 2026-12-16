@@ -569,7 +569,7 @@ function mqttFrame(id, P, ip, now) { // кадр датчика (усі топі
   if (d.role === 'city') ingest({ ...it, device: 'city' }, now);
   else if (d.role === 'apt' && db.apts[d.apt]) ingest({ ...it, device: 'apt:' + d.apt, phase_kw: W.map(x => x / 1000), pf: PF.length ? sum(PF) / PF.length : undefined }, now);
 }
-if (E.MQTT_PORT && E.MQTT_PASS) mqtt = require('./mqtt').start({ port: +E.MQTT_PORT, user: E.MQTT_USER || 'svitlo', pass: E.MQTT_PASS, onFrame: mqttFrame, log: console.log });
+if (E.MQTT_PORT && E.MQTT_PASS && +E.MQTT_PORT !== PORT) mqtt = require('./mqtt').start({ port: +E.MQTT_PORT, user: E.MQTT_USER || 'svitlo', pass: E.MQTT_PASS, onFrame: mqttFrame, log: console.log });
 const mqttInfo = () => ({ on: !!mqtt, port: E.MQTT_PORT ? +E.MQTT_PORT : null, user: E.MQTT_USER || 'svitlo', stats: mqtt ? mqtt.stats : null,
   devs: Object.entries(db.mqttDevs || {}).map(([id, d]) => ({ id, role: d.role, apt: d.apt || '', ts: (mqttSeen[id] || {}).ts || 0 })),
   seen: Object.entries(mqttSeen).filter(([id]) => !(db.mqttDevs || {})[id]).map(([id, x]) => ({ id, ts: x.ts, ip: x.ip, keys: x.keys })), tail: mqtt ? mqtt.tail.slice(-20).reverse() : [] });
