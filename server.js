@@ -480,13 +480,20 @@ async function handle(req, res) {
   }
   if (p.startsWith('/api/admin/')) {
     if (!isAdm()) return send(res, 401, { error: 'admin' });
-    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now) }); }
+    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), mqtt: mqttInfo() }); }
     if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
     if (p === '/api/admin/month' && M === 'GET') { const m = db.months[u.searchParams.get('id') || '']; return m ? send(res, 200, m) : send(res, 404, { error: 'Місяць не знайдено' }); }
     if (p === '/api/admin/month' && M === 'POST') {
       const d = await json(req, 5e6);
       if (!/^\d{4}-\d{2}$/.test(d.id || '') || !Array.isArray(d.apts) || !d.apts.length || !d.apts.every(x => typeof x.a === 'string' && ['s', 'b', 'e', 'c', 'm', 'o', 't', 'r'].every(k => Number.isFinite(x[k])))) return send(res, 400, { error: 'Некоректні дані місяця' });
       applyMonth(d); return send(res, 200, { ok: true, id: d.id, apts: d.apts.length });
+    }
+    if (p === '/api/admin/mqtt-dev' && M === 'POST') {
+      const b = await json(req, 1e4), id = String(b.id || '').trim(); if (!/^\d{4,14}$/.test(id)) return send(res, 400, { error: 'Номер пристрою: лише цифри (10 цифр)' });
+      db.mqttDevs = db.mqttDevs || {};
+      if (b.del) delete db.mqttDevs[id];
+      else { const role = b.role === 'city' ? 'city' : 'apt', apt = String(b.apt || '').trim(); if (role === 'apt' && (!db.apts[apt] || apt === DEMO_ID)) return send(res, 400, { error: 'Такої квартири немає' }); db.mqttDevs[id] = { role, apt: role === 'apt' ? apt : '' }; }
+      touch(); save(); return send(res, 200, { ok: true });
     }
     if (p === '/api/admin/genmeter' && M === 'POST') {
       const d = await json(req, 1e4), v = Math.round(+d.v * 10) / 10; if (!Number.isFinite(v) || v < 0 || v > 1e6) return send(res, 400, { error: 'Некоректне значення' });
@@ -549,6 +556,23 @@ async function handle(req, res) {
   if (M === 'GET' && !p.startsWith('/api/')) return serve(res, p);
   send(res, 404, { error: 'not found' });
 }
+// ---------- MQTT-приймач (датчики smart-MAIC) ----------
+const mqttSeen = {}; let mqtt = null;
+const dense = a => { const r = a ? Array.from(a) : []; return r.length && r.every(Number.isFinite) ? r : []; };
+function mqttFrame(id, P, ip, now) { // кадр датчика (усі топіки одного циклу) → звичайний /api/ingest
+  mqttSeen[id] = { ts: now, ip, keys: Object.keys(P) };
+  const d = (db.mqttDevs || {})[id]; if (!d) return;
+  const W = dense(P.W), V = dense(P.V), A = dense(P.A), PF = dense(P.PF), sum = a => a.reduce((q, x) => q + x, 0);
+  const kwh = P.KWh && dense(P.KWh).length ? sum(dense(P.KWh)) : P.Wh && dense(P.Wh).length ? sum(dense(P.Wh)) / 1000 : undefined;
+  const it = { power_kw: sum(W) / 1000, voltage: V, current: A, ts: now };
+  if (kwh !== undefined) it.total_kwh = kwh;
+  if (d.role === 'city') ingest({ ...it, device: 'city' }, now);
+  else if (d.role === 'apt' && db.apts[d.apt]) ingest({ ...it, device: 'apt:' + d.apt, phase_kw: W.map(x => x / 1000), pf: PF.length ? sum(PF) / PF.length : undefined }, now);
+}
+if (E.MQTT_PORT && E.MQTT_PASS) mqtt = require('./mqtt').start({ port: +E.MQTT_PORT, user: E.MQTT_USER || 'svitlo', pass: E.MQTT_PASS, onFrame: mqttFrame, log: console.log });
+const mqttInfo = () => ({ on: !!mqtt, port: E.MQTT_PORT ? +E.MQTT_PORT : null, user: E.MQTT_USER || 'svitlo', stats: mqtt ? mqtt.stats : null,
+  devs: Object.entries(db.mqttDevs || {}).map(([id, d]) => ({ id, role: d.role, apt: d.apt || '', ts: (mqttSeen[id] || {}).ts || 0 })),
+  seen: Object.entries(mqttSeen).filter(([id]) => !(db.mqttDevs || {})[id]).map(([id, x]) => ({ id, ts: x.ts, ip: x.ip, keys: x.keys })), tail: mqtt ? mqtt.tail.slice(-20).reverse() : [] });
 const server = http.createServer((req, res) => { handle(req, res).catch(e => { if (!res.headersSent) send(res, e.status || 500, { error: e.message || 'error' }); else res.end(); }); });
 
 
