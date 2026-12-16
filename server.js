@@ -183,7 +183,7 @@ function state(aptQ) {
   const now = Date.now(), td = dstr(now), yd = dstr(now - 864e5), tm = dstr(now + 864e5), mk = td.slice(0, 7), o = lp(now);
   const rowOf = (a, A) => {
     const fr = A.last && now - A.last.ts < STALE, d = A.d[td] || { c: 0, g: 0 }, y = A.d[yd] || { c: 0, g: 0 }, m = A.m[mk] || { c: 0, g: 0 };
-    return { a, cur: fr ? A.last.p : 0, tc: d.c, tg: d.g, today: d.c + d.g, yesterday: y.c + y.g, month: m.c + m.g, mc: m.c, mg: m.g, pk: A.pkd === td ? A.pkv || 0 : 0, city: A.city0 + A.c, gen: A.gen0 + A.g };
+    return { a, cur: fr ? A.last.p : 0, tc: d.c, tg: d.g, today: d.c + d.g, yesterday: y.c + y.g, yc: y.c, yg: y.g, month: m.c + m.g, mc: m.c, mg: m.g, pk: A.pkd === td ? A.pkv || 0 : 0, city: A.city0 + A.c, gen: A.gen0 + A.g };
   };
   const apts = Object.keys(db.apts).sort(cmpA).map(a => rowOf(a, db.apts[a]));
   const isDemo = DEMO_ON && aptQ === DEMO_ID && db.demoApt, aptsOut = isDemo ? apts.concat({ ...rowOf(DEMO_ID, db.demoApt), demo: true }) : apts;
