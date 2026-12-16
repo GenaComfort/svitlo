@@ -480,7 +480,7 @@ async function handle(req, res) {
   }
   if (p.startsWith('/api/admin/')) {
     if (!isAdm()) return send(res, 401, { error: 'admin' });
-    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), mqtt: mqttInfo() }); }
+    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), mqtt: mqttInfo() }); }
     if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
     if (p === '/api/admin/month' && M === 'GET') { const m = db.months[u.searchParams.get('id') || '']; return m ? send(res, 200, m) : send(res, 404, { error: 'Місяць не знайдено' }); }
     if (p === '/api/admin/month' && M === 'POST') {
@@ -499,7 +499,7 @@ async function handle(req, res) {
       const d = await json(req, 1e4), v = Math.round(+d.v * 10) / 10; if (!Number.isFinite(v) || v < 0 || v > 1e6) return send(res, 400, { error: 'Некоректне значення' });
       db.genMeter = { v, ts: Date.now() }; touch(); return send(res, 200, { ok: true, genMeter: genMeterOut(Date.now()) });
     }
-    if (p === '/api/admin/autosched' && M === 'POST') return send(res, 200, await autoSched());
+    if (p === '/api/admin/autosched' && M === 'POST') { const r = await autoSched(); if (YASNO.on) await yasnoSched(); return send(res, 200, r); }
     if (p === '/api/admin/schedule' && M === 'POST') {
       const b = await json(req), r = parseSchedule(String(b.text || ''), Date.now()); if (!Object.keys(r.days).length) return send(res, 422, { error: 'Не знайдено «Сьогодні, дд.мм» або «Завтра, дд.мм» з інтервалами' });
       Object.assign(db.sched.days, r.days); if (r.group) db.sched.group = r.group; touch(); save(); return send(res, 200, { ok: true, days: r.days, group: db.sched.group });
@@ -610,16 +610,56 @@ function parseGroupPost(p, group) {
   if (!segs.length) return null;
   return { date: year + '-' + String(mo).padStart(2, '0') + '-' + String(dy).padStart(2, '0'), segs };
 }
+// ---------- джерела графіка: Telegram-канал і API «Ясно» (хто перший — той і застосовує) ----------
+const schedSeen = { tg: false, yasno: false }, SRC_NAME = { tg: 'Telegram', yasno: 'Ясно' };
+const segsText = sg => sg && sg.length ? sg.map(q => hhmm(q[0]) + '–' + hhmm(q[1])).join(' ') : 'без відключень';
+function schedObserve(src, date, segs, ts) { // журнал: хто з джерел першим приніс цю версію графіка і з якою затримкою другий
+  db.schedLog = db.schedLog || []; const sig = JSON.stringify(segs); let e = db.schedLog.find(x => x.date === date && x.sig === sig);
+  if (!e) { e = { date, sig, txt: segsText(segs), first: { src, ts }, second: null, init: !(schedSeen.tg && schedSeen.yasno) }; db.schedLog.push(e); if (db.schedLog.length > 40) db.schedLog.shift(); touch(); }
+  else if (!e.second && e.first.src !== src) { e.second = { src, ts }; touch(); }
+}
+function applySched(src, date, segs, now) { // застосувати графік дня з джерела; повертає true, якщо щось змінилося
+  const prev = db.sched.days[date]; if (prev && JSON.stringify(prev) === JSON.stringify(segs)) return false;
+  db.sched.days[date] = segs; touch(); notifySched([date], now, { [date]: prev }); return true;
+}
+const YASNO = { region: E.YASNO_REGION || '3', dso: E.YASNO_DSO || '301', on: E.YASNO_SCHED !== '0', every: Math.max(20, +E.YASNO_POLL_SEC || 60), fails: 0, next: 0 };
+async function yasnoSched() {
+  const now = Date.now(); db.yasno = db.yasno || { upd: {} };
+  try {
+    const r = await fetch(`https://app.yasno.ua/api/blackout-service/public/shutdowns/regions/${YASNO.region}/dsos/${YASNO.dso}/planned-outages`, { headers: { 'user-agent': 'SvitloKomfort/1.0 (+https://gencomfort.up.railway.app)', accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('Ясно: HTTP ' + r.status);
+    const j = await r.json(), g = j[db.sched.group]; if (!g) throw new Error('Ясно: немає групи ' + db.sched.group);
+    const upd = Date.parse(g.updatedOn) || 0, changed = [];
+    for (const day of [g.today, g.tomorrow]) {
+      if (!day || !day.date) continue; const date = day.date.slice(0, 10), st = day.status;
+      if (st === 'EmergencyShutdowns') { db.yasno.emerg = { date, ts: now }; continue; }
+      if (st !== 'ScheduleApplies' || !Array.isArray(day.slots) || !day.slots.length) continue;
+      const segs = []; for (const s of day.slots) if (s.type === 'Definite') { const a = s.start / 60, b = s.end / 60, l = segs[segs.length - 1]; if (l && Math.abs(l[1] - a) < 1e-6) l[1] = b; else segs.push([a, b]); }
+      schedObserve('yasno', date, segs, now);
+      const had = !!db.sched.days[date], fresh = date in db.yasno.upd && db.yasno.upd[date] !== upd; db.yasno.upd[date] = upd;
+      // застосовуємо лише нову публікацію самого «Ясно» (updatedOn змінився) або день без даних; застарілу відповідь не накладаємо на новіший пост каналу
+      if (fresh || !had) if (applySched('yasno', date, segs, now)) changed.push(date);
+    }
+    db.yasno.seen = true; db.yasno.ts = now; db.yasno.ok = true; db.yasno.msg = changed.length ? 'Оновлено: ' + changed.join(', ') : 'Нових змін немає'; db.yasno.updatedOn = g.updatedOn; YASNO.fails = 0;
+  } catch (e) { YASNO.fails++; db.yasno.ts = now; db.yasno.ok = false; db.yasno.msg = e.message || String(e); }
+  schedSeen.yasno = true; touch();
+}
+async function yasnoLoop() { // раз на YASNO_POLL_SEC; після помилок інтервал росте (1 → 2 → 5 → 15 хв) і повертається після успіху
+  await yasnoSched(); const mul = [1, 2, 5, 15][Math.min(YASNO.fails, 3)]; setTimeout(yasnoLoop, YASNO.every * 1000 * mul);
+}
 async function autoSched() {
   const now = Date.now(); db.auto = db.auto || {}; db.schedIds = db.schedIds || {};
   try {
     const r = await fetch('https://t.me/s/' + TG_CH, { headers: { 'user-agent': 'Mozilla/5.0 svitlo' }, signal: AbortSignal.timeout(15000) });
     if (!r.ok) throw new Error('t.me: HTTP ' + r.status);
     const posts = tgPosts(await r.text()), group = db.sched.group, today = dstr(now), upd = [], prev = {};
+    const latest = {};
     for (const p of posts.sort((x, y) => x.id - y.id)) {
-      const g = parseGroupPost(p, group); if (!g || g.date < today) continue;
+      const g = parseGroupPost(p, group); if (!g || g.date < today) continue; latest[g.date] = { g, p };
       if ((db.schedIds[g.date] || 0) < p.id) { if (!(g.date in prev)) prev[g.date] = db.sched.days[g.date]; db.sched.days[g.date] = g.segs; db.schedIds[g.date] = p.id; upd.push(g.date); }
     }
+    for (const { g, p } of Object.values(latest)) schedObserve('tg', g.date, g.segs, Math.min(p.ts || now, now));
+    schedSeen.tg = true;
     db.auto = { ts: now, ok: true, posts: posts.length, upd: [...new Set(upd)], msg: upd.length ? 'Оновлено: ' + [...new Set(upd)].join(', ') : 'Нових змін немає' };
     if (upd.length) { touch(); notifySched([...new Set(upd)], now, prev); }
   } catch (e) { db.auto = { ts: now, ok: false, msg: e.message || String(e), posts: 0, upd: [] }; }
@@ -668,7 +708,7 @@ function tick() {
   save();
 }
 setInterval(tick, 30000);
-if (AUTO_ON) { setTimeout(autoSched, 5000); setInterval(autoSched, 10 * 60000); } process.on('SIGTERM', () => { save(); process.exit(0); });
+if (AUTO_ON) { setTimeout(autoSched, 5000); setInterval(autoSched, Math.max(60, +E.TG_POLL_SEC || 120) * 1000); } if (YASNO.on && AUTO_ON) setTimeout(yasnoLoop, 8000); process.on('SIGTERM', () => { save(); process.exit(0); });
 
 // ---------- DEMO: тестові дані та імітація датчиків ----------
 function demo() {
