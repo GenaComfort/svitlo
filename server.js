@@ -202,7 +202,7 @@ function state(aptQ) {
   const t0m = mid(now) - (+o.day - 1) * 864e5, t0w = mid(now) - 6 * 864e5, t0y = mid(now) - 364 * 864e5;
   const lastD = mid(now) - +o.day * 864e5, pmId = dstr(lastD + 12 * 36e5).slice(0, 7), pmDays = +dstr(lastD + 12 * 36e5).slice(8), pmS = lastD - (pmDays - 1) * 864e5;
   let pmGen = hoursIn(pmS, t0m).gen; if (!pmGen && db.months[pmId] && db.months[pmId].moto) pmGen = Math.round(db.months[pmId].moto * 60);
-  const hours = { day: hoursIn(mid(now), now), yd: hoursIn(mid(now) - 864e5, mid(now)), week: hoursIn(t0w, now), month: hoursIn(t0m, now), year: hoursIn(t0y, now), all: hoursIn(0, now), pm: { gen: pmGen } };
+  const hours = { day: hoursIn(mid(now), now), yd: hoursIn(mid(now) - 864e5, mid(now)), week: hoursIn(t0w, now), month: hoursIn(t0m, now), year: hoursIn(t0y, now), all: hoursIn(0, now), pm: { gen: pmGen, city: hoursIn(pmS, t0m).city } };
   if (isDemo && gen) for (const [hk, gk] of [['day', 'd'], ['yd', 'y'], ['week', 'w'], ['month', 'm']]) hours[hk] = { ...hours[hk], gen: Math.round(gen[gk] / 1.4 * 60) }; // демо: час роботи генератора узгоджений з демо-кВт·год
   const outs = { day: outStats(mid(now), now), week: outStats(t0w, now), month: outStats(t0m, now), year: outStats(t0y, now), all: outStats(0, now), demo: !db.periods.length };
   const sumD = (k, f) => { const z = A && A.d[k]; return z ? (f === 'c' ? z.c : f === 'g' ? z.g : z.c + z.g) : 0; }, cmp3 = f => ({ lw: sumD(dstr(now - 7 * 864e5), f), y1: sumD(yd, f), y8: sumD(dstr(now - 8 * 864e5), f) }),
