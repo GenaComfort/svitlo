@@ -357,7 +357,7 @@ async function pushOne(s, msg) {
 }
 db.feed = db.feed || []; db.afeed = db.afeed || {};
 function addFeed(t, b, apt) { const L = apt ? (db.afeed[apt] = db.afeed[apt] || []) : db.feed; L.push({ ts: Date.now(), t, b }); if (L.length > (apt ? 20 : 50)) L.shift(); touch(); }
-const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік відключень', soon: 'За 30 хвилин до відключення', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора', volt: 'Напруга у квартирі: просадка, стрибок, зникла фаза' };
+const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік і зміни в ньому', soon: 'За 30 хвилин до відключення', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора', volt: 'Напруга у квартирі: просадка, стрибок, зникла фаза' };
 const fmtN = n => Math.round(n).toLocaleString('uk-UA').replace(/ /g, ' ');
 const hhmm = h => { const t = Math.round(h * 60); return String(Math.floor(t / 60) % 24 || (t >= 1440 ? 24 : 0)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 const inQuiet = (q, now) => { if (!q || !q.on) return false; const h = Math.floor(hnow(now)), f = +q.from, t = +q.to; return f === t ? false : f < t ? h >= f && h < t : h >= f || h < t; };
@@ -369,11 +369,17 @@ function notifyCalc(doc) {
   db.calcN = db.calcN || {}; if (db.calcN[doc.id]) return; db.calcN[doc.id] = true; addFeed('🧾 Розрахунок за ' + (doc.mn || doc.title) + ' готовий', 'Документ завантажено, дивіться «Фінанси»');
   pushEach('calc', s => { const x = s.apt === DEMO_ID ? demoRowFor(doc) : doc.apts.find(z => z.a === s.apt); return x ? { title: '🧾 Розрахунок за ' + (doc.mn || doc.title) + ' готовий', body: 'До сплати ' + fmtN(x.t) + ' грн • баланс після розрахунку ' + fmtN(x.r) + ' грн', tag: 'calc' } : null; }).catch(() => {});
 }
-function notifySched(dates, now) {
-  db.sched.notified = db.sched.notified || {}; const td = dstr(now), tm = dstr(now + 864e5);
-  for (const d of dates) { if ((d !== td && d !== tm) || db.sched.notified[d]) continue; db.sched.notified[d] = true; const sg = db.sched.days[d] || [];
-    addFeed('📅 Графік на ' + (d === tm ? 'завтра' : 'сьогодні') + ' (черга ' + db.sched.group + ')', sg.length ? sg.map(q => hhmm(q[0]) + '–' + hhmm(q[1])).join(' • ') : 'Відключень немає');
-    pushTo(() => true, { k: 'sched', title: '📅 Графік на ' + (d === tm ? 'завтра' : 'сьогодні') + ' (черга ' + db.sched.group + ')', body: sg.length ? sg.map(q => hhmm(q[0]) + '–' + hhmm(q[1])).join(' • ') : 'Відключень немає', tag: 'sched' }).catch(() => {}); }
+const fmtSegs = sg => sg && sg.length ? sg.map(q => hhmm(q[0]) + '–' + hhmm(q[1])).join(' • ') : 'відключень немає';
+function notifySched(dates, now, prev) { // prev: {дата: попередні інтервали}; якщо графік дня вже сповіщали, а він змінився: «Зміна в графіку»
+  db.sched.notified = db.sched.notified || {}; const td = dstr(now), tm = dstr(now + 864e5); prev = prev || {};
+  for (const d of dates) { if (d !== td && d !== tm) continue; const sg = db.sched.days[d] || [], day = d === tm ? 'завтра' : 'сьогодні', was = db.sched.notified[d];
+    if (was) { // уже сповіщали про цей день: пишемо лише про реальну зміну інтервалів
+      const pv = prev[d]; if (!pv || JSON.stringify(pv) === JSON.stringify(sg)) continue;
+      const body = 'Тепер: ' + fmtSegs(sg) + ' • було: ' + fmtSegs(pv), title = '🔄 Зміна в графіку на ' + day + ' (черга ' + db.sched.group + ')';
+      addFeed(title, body); pushTo(() => true, { k: 'sched', title, body, tag: 'sched-chg-' + d }).catch(() => {}); continue; }
+    db.sched.notified[d] = true;
+    addFeed('📅 Графік на ' + day + ' (черга ' + db.sched.group + ')', fmtSegs(sg).replace(/^в/, 'В'));
+    pushTo(() => true, { k: 'sched', title: '📅 Графік на ' + day + ' (черга ' + db.sched.group + ')', body: fmtSegs(sg).replace(/^в/, 'В'), tag: 'sched' }).catch(() => {}); }
   for (const k of Object.keys(db.sched.notified)) if (k < dstr(now - 3 * 864e5)) delete db.sched.notified[k];
 }
 function pushSoon(now) {
@@ -585,13 +591,13 @@ async function autoSched() {
   try {
     const r = await fetch('https://t.me/s/' + TG_CH, { headers: { 'user-agent': 'Mozilla/5.0 svitlo' }, signal: AbortSignal.timeout(15000) });
     if (!r.ok) throw new Error('t.me: HTTP ' + r.status);
-    const posts = tgPosts(await r.text()), group = db.sched.group, today = dstr(now), upd = [];
+    const posts = tgPosts(await r.text()), group = db.sched.group, today = dstr(now), upd = [], prev = {};
     for (const p of posts.sort((x, y) => x.id - y.id)) {
       const g = parseGroupPost(p, group); if (!g || g.date < today) continue;
-      if ((db.schedIds[g.date] || 0) < p.id) { db.sched.days[g.date] = g.segs; db.schedIds[g.date] = p.id; upd.push(g.date); }
+      if ((db.schedIds[g.date] || 0) < p.id) { if (!(g.date in prev)) prev[g.date] = db.sched.days[g.date]; db.sched.days[g.date] = g.segs; db.schedIds[g.date] = p.id; upd.push(g.date); }
     }
     db.auto = { ts: now, ok: true, posts: posts.length, upd: [...new Set(upd)], msg: upd.length ? 'Оновлено: ' + [...new Set(upd)].join(', ') : 'Нових змін немає' };
-    if (upd.length) { touch(); notifySched([...new Set(upd)], now); }
+    if (upd.length) { touch(); notifySched([...new Set(upd)], now, prev); }
   } catch (e) { db.auto = { ts: now, ok: false, msg: e.message || String(e), posts: 0, upd: [] }; }
   touch(); save(); return db.auto;
 }
