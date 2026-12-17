@@ -69,8 +69,8 @@ function setMode(m, now) {
     if (pr && pr.m !== m) {
       db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift();
       {
-        const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since), so = m === 'gen' ? curOutage(now) : null;
-        const msgM = m === 'gen' ? { title: '🔴 Світло зникло', body: 'Працює генератор • світло було ' + was + (so ? ' • За графіком: ' + so : ''), tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося', body: 'Міська мережа • світла не було ' + was, tag: 'mode', k: 'mode' };
+        const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since), so = curOutage(now);
+        const msgM = m === 'gen' ? { title: '🔴 Світло зникло', body: 'Працює генератор • світло було ' + was + (so ? ' • За графіком: ' + so : ''), tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося', body: 'Міська мережа • світла не було ' + was + (so ? ' • За графіком: ' + so : ''), tag: 'mode', k: 'mode' };
         addFeed(msgM.title, msgM.body); if (Object.keys(db.subs || {}).length) pushTo(() => true, msgM).catch(() => {});
       }
     }
