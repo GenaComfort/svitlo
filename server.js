@@ -190,7 +190,7 @@ function state(aptQ) {
   const sum = k => apts.reduce((s, x) => s + x[k], 0);
   const gd = db.dev.generator, gFresh = gd && now - gd.ts < STALE;
   const genKw = db.mode === 'gen' ? (gFresh && gd.p > 0 ? gd.p : sum('cur')) : 0;
-  const house = { cur: sum('cur'), today: sum('today'), month: sum('month'), load: Math.min(100, Math.round(genKw / GEN_KW * 100)) };
+  const house = { cur: sum('cur'), today: sum('today'), month: sum('month'), tg: sum('tg'), mg: sum('mg'), load: Math.min(100, Math.round(genKw / GEN_KW * 100)) };
   const src = db.mode === 'gen' ? db.dev.generator : db.dev.city;
   const events = db.events.slice(-3).reverse().map(e => ({ ts: e.ts, mode: e.mode, text: e.mode === 'city' ? 'Повернулося міське світло' : e.mode === 'gen' ? 'Увімкнувся генератор' : 'Зникло міське світло' }));
   const A = isDemo ? db.demoApt : db.apts[aptQ]; let history = [], week = [];
