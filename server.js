@@ -202,8 +202,12 @@ function state(aptQ) {
   let gen = null, cty = null; if (A) { gen = srcSum('g'); cty = srcSum('c'); }
   const pfDay = (label, k, a0) => { const b0 = a0 + 864e5, up = Math.min(24, Math.max(0, (Math.min(now, b0) - a0) / 36e5)), segs = db.sched.days[k] || null, fact = []; let fc = 0, fg = 0;
     for (const p of db.periods) { const s0 = Math.max(p.s, a0), e0 = Math.min(p.e == null ? now : p.e, b0, now); if (e0 > s0) { fact.push([+((s0 - a0) / 36e5).toFixed(3), +((e0 - a0) / 36e5).toFixed(3), p.src === 'city' ? 'c' : 'g']); if (p.src === 'city') fc += (e0 - s0) / 6e4; else fg += (e0 - s0) / 6e4; } }
-    const outIn = u => segs ? segs.reduce((q, z) => q + Math.max(0, Math.min(z[1], u) - Math.min(z[0], u)), 0) * 60 : 0;
-    return { label, date: k, up: +up.toFixed(3), plan: segs, fact, fc: Math.round(fc), fg: Math.round(fg), pOut: Math.round(outIn(24)), pOutU: Math.round(outIn(up)) }; };
+    let demo = false, pl = segs;
+    if (!db.periods.length) { demo = true; pl = segs || (k === td ? [[2, 6], [14, 18]] : [[8, 12], [20, 24]]); fact.length = 0; fc = 0; fg = 0;
+      let cur = 0; const up0 = up, push = (x, y, c) => { const e = Math.min(y, up0); if (e > x) { fact.push([+x.toFixed(3), +e.toFixed(3), c]); if (c === 'c') fc += (e - x) * 60; else fg += (e - x) * 60; } };
+      for (const z of pl.slice().sort((q, w) => q[0] - w[0])) { const x = Math.min(24, z[0] + 0.25), y = Math.min(24, z[1] - 0.2); push(cur, x, 'c'); push(x, Math.max(x, y), 'g'); cur = Math.max(cur, y); } push(cur, 24, 'c'); }
+    const outIn = u => pl ? pl.reduce((q, z) => q + Math.max(0, Math.min(z[1], u) - Math.min(z[0], u)), 0) * 60 : 0;
+    return { label, date: k, up: +up.toFixed(3), plan: pl, demo, fact, fc: Math.round(fc), fg: Math.round(fg), pOut: Math.round(outIn(24)), pOutU: Math.round(outIn(up)) }; };
   const pf = [pfDay('Сьогодні', td, mid(now)), pfDay('Вчора', yd, mid(now) - 864e5)];
   const dayOf = k => db.sched.days[k] ? { segs: db.sched.days[k], upd: (db.sched.pub || {})[k] || 0 } : null, lab = k => k.slice(8) + '.' + k.slice(5, 7);
   const t0m = mid(now) - (+o.day - 1) * 864e5, t0w = mid(now) - 6 * 864e5, t0y = mid(now) - 364 * 864e5;
