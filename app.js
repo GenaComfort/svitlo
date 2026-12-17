@@ -80,7 +80,7 @@ function home() {
   const s = S.st; if (!s) return loading();
   const a0 = aptRow(); if (!a0) return pick();
   const m = s.mode, chip = ({ city: 'від міста', gen: 'від генератора' })[m] || 'немає живлення';
-  const demo = !(a0.month || a0.today || a0.cur);
+  const demo = !(a0.month || a0.today || a0.cur), nos0 = s.sensor === false;
   const dem = { cur: 4.2, today: 11.8, yesterday: 13.4, month: 212, mc: 131, mg: 81, tc: 8, tg: 3.8, yc: 8.2, yg: 5.2, pk: 8.4 }, a = demo ? Object.assign({}, a0, dem) : a0;
   if (m === 'gen' || m === 'city') S.lastNm = m;
   const nm = S.lastNm || 'city', src = S.srcSel && S.srcMode === nm ? S.srcSel : (nm === 'gen' ? 'g' : 'c'), SL = { g: 'генератор', c: 'місто', all: 'разом' }[src], CS = { all: 'усе споживання', c: 'місто', g: 'генератор' }[src];
@@ -93,7 +93,7 @@ function home() {
   const pM = part(a, 'month'), share = tot ? pM / tot * 100 : 0, vs = houseAvg ? (pM / houseAvg - 1) * 100 : 0, fc = s.now.dom ? pM / s.now.dom * dim : 0;
   const avg = s.now.dom ? pM / s.now.dom : 0;
   const mt = a.mc + a.mg, cp = mt ? Math.round(a.mc / mt * 100) : 0, tf = s.sys && s.sys.tariff, amp = a.cur * 1000 / (3 * 230), dd = part(a, 'today') - part(a, 'yesterday'), ddp = part(a, 'yesterday') ? Math.round(dd / part(a, 'yesterday') * 100) : 0;
-  const wmax = Math.max(1, ...week.map(w => w.v)), dmb = demo ? '<i class="dm">демо</i>' : '';
+  const wmax = Math.max(1, ...week.map(w => w.v)), dmb = demo && !nos0 ? '<i class="dm">демо</i>' : '';
   const h0 = s.history[0], pmv = demo ? ({ all: 190, c: 100, g: 90 })[src] : (h0 ? (src === 'all' ? h0.gen + h0.city : src === 'g' ? h0.gen : h0.city) : 0);
   const cdAll = demo ? { lw: 12.6, y1: 13.4, y8: 11.9, c: { lw: 8.4, y1: 8.2, y8: 7.9 }, g: { lw: 4.2, y1: 5.2, y8: 4 } } : (s.cmpD || { lw: 0, y1: 0, y8: 0 }), cd = src === 'all' ? cdAll : (cdAll[src] || { lw: 0, y1: 0, y8: 0 });
   const tfv = tf || (demo ? 25 : 0), bd = [];
@@ -124,15 +124,15 @@ ${cmpC}
 <section class="c"><div class="ch">${I('meter')}<span>Місто й генератор цього місяця</span>${dmb}</div><div class="split"><i style="width:${cp}%;background:var(--ok-dot)"></i><i style="width:${100 - cp}%;background:var(--gen-dot)"></i></div><div class="rd"><i class="dt" style="background:var(--ok-dot)"></i><div><b>Місто</b><div class="cap">${cp}% місяця · ≈ ${nf(a.mc * ct)} грн</div></div><strong>${nf(a.mc)} <u>кВт·год</u></strong></div><div class="rd"><i class="dt" style="background:var(--gen-dot)"></i><div><b>Генератор</b><div class="cap">${100 - cp}% місяця${tf ? ' · ≈ ' + nf(a.mg * tf) + ' грн' : ''}</div></div><strong>${nf(a.mg)} <u>кВт·год</u></strong></div></section>
 <section class="c"><div class="ch">${I('chart')}<span>Останні 7 днів</span>${dmb}<span class="cap" style="margin-left:auto">${src === 'all' ? 'місто + генератор' : SL}, кВт·год</span></div><div class="wk">${week.map(w => `<div><b>${f1(w.v)}</b><span style="height:${Math.max(4, w.v / wmax * 70)}px"><i style="height:${w.v ? Math.round(w.g / w.v * 100) : 0}%"></i></span><em>${esc(w.d)}</em></div>`).join('')}</div><div class="cap" style="margin-top:8px"><i class="lg" style="background:var(--ok-dot)"></i>місто <i class="lg" style="background:var(--gen-dot);margin-left:10px"></i>генератор</div></section>`;
   const volt = s.voltage.length ? s.voltage : [null, null, null];
-  return head('Моя квартира', sub()) + (a0.demo ? '<div class="note" style="margin:10px 0">Демо-акаунт 0/0: дані симулюються кожні 5 с і ніде не враховуються.</div>' : '') + statusCard() + (demo ? '<div class="note" style="margin:10px 0">Датчики ще не підключені: на сторінці показано приклад даних.</div>' : '') +
-    `<a class="c cur" href="#all"><div class="ch">${I('bolt')}<span>Поточне споживання</span></div><div class="cfl"><div class="big">${f2(a.cur)} <u>кВт</u></div>${flowAnim(m, a.cur)}</div><span class="pill">${chip}</span>${chev}</a>
-<div class="seg" style="margin:10px 0 2px">${[['g', 'Генератор'], ['c', 'Місто'], ['all', 'Разом']].map(([k, l]) => `<button class="${src === k ? 'on' : ''}" data-a="src" data-v="${k}">${l}</button>`).join('')}</div>
-<div class="two"><a class="c mini" href="#stats" data-a="per" data-v="day"><div class="ch">${I('cal', 17)}<span class="cap" style="font-size:12.5px">Сьогодні · ${SL}</span></div><div class="n">${fk(vt)} <u>кВт</u></div><div class="cap">учора ${fk(vy)} кВт</div>${chev}</a><a class="c mini" href="#stats" data-a="per" data-v="month"><div class="ch">${I('cal', 17)}<span class="cap" style="font-size:12.5px">Місяць · ${SL}</span></div><div class="n">${fk(vm)} <u>кВт</u></div><div class="cap">≈ ${nf(avgS)} кВт/день</div>${chev}</a></div>
+  return head('Моя квартира', sub()) + (a0.demo ? '<div class="note" style="margin:10px 0">Демо-акаунт 0/0: дані симулюються кожні 5 с і ніде не враховуються.</div>' : '') + statusCard() + (demo && !nos0 ? '<div class="note" style="margin:10px 0">Датчики ще не підключені: на сторінці показано приклад даних.</div>' : '') +
+    nosW(`<a class="c cur" href="#all"><div class="ch">${I('bolt')}<span>Поточне споживання</span></div><div class="cfl"><div class="big">${f2(a.cur)} <u>кВт</u></div>${flowAnim(m, a.cur)}</div><span class="pill">${chip}</span>${chev}</a>`, nos0, 'Дані з вашого датчика з’являться тут') +
+`<div class="seg" style="margin:10px 0 2px">${[['g', 'Генератор'], ['c', 'Місто'], ['all', 'Разом']].map(([k, l]) => `<button class="${src === k ? 'on' : ''}" data-a="src" data-v="${k}">${l}</button>`).join('')}</div>` +
+nosW(`<div class="two"><a class="c mini" href="#stats" data-a="per" data-v="day"><div class="ch">${I('cal', 17)}<span class="cap" style="font-size:12.5px">Сьогодні · ${SL}</span></div><div class="n">${fk(vt)} <u>кВт</u></div><div class="cap">учора ${fk(vy)} кВт</div>${chev}</a><a class="c mini" href="#stats" data-a="per" data-v="month"><div class="ch">${I('cal', 17)}<span class="cap" style="font-size:12.5px">Місяць · ${SL}</span></div><div class="n">${fk(vm)} <u>кВт</u></div><div class="cap">≈ ${nf(avgS)} кВт/день</div>${chev}</a></div>
 ${extra}
 <section class="c"><div class="ch">${I('meter')}<span>Покази лічильника</span></div><div class="rd"><i class="dt" style="background:var(--ok-dot)"></i><div><b>Місто</b><div class="cap">за весь час</div></div><strong>${nf(a.city)} <u>кВт</u></strong></div><div class="rd"><i class="dt" style="background:var(--gen-dot)"></i><div><b>Генератор</b><div class="cap">за весь час</div></div><strong>${nf(a.gen)} <u>кВт</u></strong></div></section>
 <section class="c"><div class="ch">${I('bolt')}<span>Напруга · зараз</span></div><div class="vt">${volt.map((x, i) => `<div><span class="ph">Фаза ${'ABC'[i]}</span><b>${x == null ? '—' : nf(x) + ' <u>В</u>'}</b></div>`).join('')}</div></section>
-${vjournal(s)}
-<section class="c"><div class="ch">${I('chart')}<span>Історія по місяцях</span><span class="cap">кВт</span></div>${s.history.length ? s.history.map(r => `<div class="rd"><b>${esc(r.m)}</b><div class="hs"><span><i class="dt" style="background:var(--gen-dot)"></i>генератор <b>${nf(r.gen)}</b></span><span><i class="dt" style="background:var(--ok-dot)"></i>місто <b>${nf(r.city)}</b></span></div></div>`).join('') : '<div class="cap" style="padding:8px 0">Історія з’явиться, коли мине перший повний місяць.</div>'}</section>` + pushCard();
+${vjournal(s)}`, nos0) +
+`<section class="c"><div class="ch">${I('chart')}<span>Історія по місяцях</span><span class="cap">кВт</span></div>${s.history.length ? s.history.map(r => `<div class="rd"><b>${esc(r.m)}</b><div class="hs"><span><i class="dt" style="background:var(--gen-dot)"></i>генератор <b>${nf(r.gen)}</b></span><span><i class="dt" style="background:var(--ok-dot)"></i>місто <b>${nf(r.city)}</b></span></div></div>`).join('') : '<div class="cap" style="padding:8px 0">Історія з’явиться, коли мине перший повний місяць.</div>'}</section>` + pushCard();
 }
 function vjournal(s) {
   const KN = { sag: 'Просадка', swell: 'Перенапруга', loss: 'Пропала фаза' }, L = s.avlog || [];
@@ -142,11 +142,11 @@ function vjournal(s) {
 function all() {
   const s = S.st; if (!s) return loading();
   const h = s.house, gm = s.mode === 'gen', cw = v => gm ? f2(v) + ' кВт' : '—', rows = s.apts.slice().sort((p, q) => (q.a === S.apt) - (p.a === S.apt)).map(x => { const own = x.a === S.apt;
-    return `<div class="c rw${own ? ' own' : ''}"><div><b>Кв. ${esc(x.a)}${own ? '<em>ви</em>' : ''}</b><div class="cap">сьогодні ${fk(x.tg)} · цей місяць ${nf(x.mg)} кВт</div></div><div class="r"><div class="cap">поточне</div><b>${cw(x.cur)}</b></div></div>`; }).join('');
+    return `<div class="c rw${own ? ' own' : ''}"><div><b>Кв. ${esc(x.a)}${own ? '<em>ви</em>' : ''}</b><div class="cap">${x.sn === false ? 'немає датчика' : `сьогодні ${fk(x.tg)} · цей місяць ${nf(x.mg)} кВт`}</div></div><div class="r"><div class="cap">поточне</div><b>${cw(x.cur)}</b></div></div>`; }).join('');
   const act = s.apts.filter(x => x.mg > 0 && !x.demo), mk5 = (t, ic, l) => `<section class="c"><div class="ch">${I(ic)}<span>${t}</span></div>${l.map((x, i) => `<div class="row${x.a === S.apt ? ' me' : ''}"><span class="rl"><i class="no">${i + 1}</i>Кв. ${esc(x.a)}${x.a === S.apt ? ' <em class="you">ви</em>' : ''}</span><b>${nf(x.mg)} кВт</b></div>`).join('')}</section>`;
   const rating = act.length >= 6 ? mk5('Топ-5 споживачів генератора за місяць', 'bolt', act.slice().sort((p, q) => q.mg - p.mg).slice(0, 5)) + mk5('Топ-5 найекономніших на генераторі', 'drop', act.slice().sort((p, q) => p.mg - q.mg).slice(0, 5)) : '<div class="note">Рейтинг з’явиться, коли датчики квартир передаватимуть дані про генератор.</div>';
-  return head('Усі квартири', `${s.apts.filter(x => !x.demo).length} квартир · лише генератор`) + statusCard() + rating +
-    `<section class="c cur"><div class="ch">${I('users')}<span>Увесь будинок · генератор</span></div><div class="tri"><div><div class="cap">Поточне</div><b>${gm ? f2(h.cur) : '—'} <u>${gm ? 'кВт' : ''}</u></b></div><div><div class="cap">За сьогодні</div><b>${nf(h.tg)} <u>кВт</u></b></div><div><div class="cap">Цього місяця</div><b>${nf(h.mg)} <u>кВт</u></b></div></div><div class="ld"><div class="top"><span class="cap">Завантаження генератора · ${nf(s.genNom || 260)} кВт</span><b>${h.load}%</b></div><div class="bar"><i style="width:${h.load}%"></i></div></div></section>${rows || '<div class="note">Квартир ще немає.</div>'}<div class="cap" style="margin:8px 2px 0">На цій сторінці показано лише споживання від генератора. Поточна потужність — коли працює генератор.</div>`;
+  return head('Усі квартири', `${s.apts.filter(x => !x.demo).length} квартир · лише генератор`) + statusCard() + nosW(rating +
+    `<section class="c cur"><div class="ch">${I('users')}<span>Увесь будинок · генератор</span></div><div class="tri"><div><div class="cap">Поточне</div><b>${gm ? f2(h.cur) : '—'} <u>${gm ? 'кВт' : ''}</u></b></div><div><div class="cap">За сьогодні</div><b>${nf(h.tg)} <u>кВт</u></b></div><div><div class="cap">Цього місяця</div><b>${nf(h.mg)} <u>кВт</u></b></div></div><div class="ld"><div class="top"><span class="cap">Завантаження генератора · ${nf(s.genNom || 260)} кВт</span><b>${h.load}%</b></div><div class="bar"><i style="width:${h.load}%"></i></div></div></section>${rows || '<div class="note">Квартир ще немає.</div>'}<div class="cap" style="margin:8px 2px 0">На цій сторінці показано лише споживання від генератора. Поточна потужність — коли працює генератор.</div>`, s.sensors === 0, 'Датчики квартир ще не підключені');
 }
 
 function sys() {
@@ -196,7 +196,7 @@ ${(s.fuel && s.fuel.has ? [['Після заправки відпрацював'
   const rows = [['Сьогодні, генератор', nf(e.dg) + ' кВт' + gt], ['За місяць, генератор', nf(e.mg) + ' кВт' + (t ? ' · ≈ ' + nf(e.mg * t) + ' грн' : '')], ['За весь час, генератор', nf(e.ag) + ' кВт']];
   const mx2 = [['Тариф генератора', t ? f2(t) + ' грн/кВт' : '—']].concat(y.fuel ? [['Витрата палива', f1(y.fuel.lph) + ' л/мотогод'], ['Ціна літра', f2(y.fuel.price) + ' грн']] : []);
   const acc = `<section class="c"><div class="ch">${I('fin')}<span>Обліки</span>${dm(y.enDemo)}</div>${rows.concat(mx2).map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}<div class="cap" style="margin-top:8px">Вартість орієнтовна: кВт × кінцевий тариф останнього розрахунку.</div></section>`;
-  return head('Енергія', 'Стан вводу та споживання') + statusCard() + flow + ph + chart + gen + acc;
+  const nosS = s.sensors === 0; return head('Енергія', 'Стан вводу та споживання') + statusCard() + nosW(flow + ph + chart, nosS, 'Датчики квартир ще не підключені') + gen + nosW(acc, nosS, 'Датчики квартир ще не підключені');
 }
 function stats() {
   const s = S.st; if (!s) return loading();
@@ -293,6 +293,8 @@ function openDlg() {
 }
 
 // ---------- рендер та події ----------
+// блоки, яким потрібен датчик D103: без нього — розмитий вигляд і напис
+const nosW = (html, on, big) => on ? `<div class="nos"><div class="nosb" inert aria-hidden="true">${html}</div><div class="nosm"><span><b>Немає датчика</b><small>${big || 'Дані не зчитуються'}</small></span></div></div>` : html;
 const fuelBar = () => { const f = S.st && S.st.fuel; if (!f || !f.duty) return ''; const dn = f.demo && S.demoFuelDone, run = dn ? 0 : f.run, left = dn ? f.tank * 60 : f.left, need = dn ? false : f.need, dd = m => dur(Math.max(0, m));
   if (!need) return `<div class="fchip">⛽ Генератор заправлено · до заправки ≈ ${dd(left)}${!f.demo && f.by && f.by !== 'admin' ? ' · кв. ' + esc(f.by) : ''}</div>`;
   return `<div class="fbar"><div class="fb1"><span class="fbi">⛽</span><div><b>${f.crit ? 'Бак на межі — заправте генератор!' : 'Заправте генератор'}</b><div class="fbs">${f.has ? 'Відпрацював ' + dd(run) + ' після заправки · бака вистачить ≈ ' + dd(left) : 'Заправку ще не відмічено'}</div></div></div><button class="fbb" data-a="refuel">✅ Заправлено</button></div>`; };
