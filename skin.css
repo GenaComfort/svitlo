@@ -1,0 +1,53 @@
+/* Нове оформлення «Щиток». Лише вигляд: розкладка й логіка — з style.css. Повернути старий вигляд: додати до адреси ?skin=classic */
+:root{--bg:#E6E9E1;--card:#FDFDFB;--bd:#D2D8CD;--line:#E2E6DB;--tx:#13201A;--mu:#5C6B63;--seg:#E0E5DA;--sh:0 1px 0 rgba(255,255,255,.9) inset,0 1px 2px rgba(19,32,26,.07),0 12px 26px -14px rgba(19,32,26,.22);--inkbg:#13201A;--inkfg:#F4F7F1;--dots:rgba(19,32,26,.075);
+--ok-bg:#DAF0E3;--ok-bd:#B7DEC8;--ok:#0B6B49;--ok-dot:#16A66F;--gen:#8A4B00;--gen-dot:#EA8A0C;
+--c-sb:#D3EEDF;--c-sc:#0A5C44;--c-sd:#14A06E;--c-ac:#6BEFB8;--c-tint:linear-gradient(150deg,#F3FBF6,#D9F0E3);
+--g-sb:#FBE3C0;--g-sc:#7A4300;--g-sd:#EA8A0C;--g-ac:#FFC36B;--g-tint:linear-gradient(150deg,#FFF9EC,#FBE6C4);
+--bad-bg:#FBE9E5;--bad-bd:#F1C9C0;--bad:#B3261E;--info-bg:#E6EEF0;--info-bd:#C9D9DD;--info-tx:#27494F;
+--c-st:radial-gradient(130% 150% at 100% 110%,rgba(80,230,170,.46),transparent 58%),repeating-linear-gradient(118deg,rgba(255,255,255,.04) 0 1px,transparent 1px 7px),linear-gradient(155deg,#0B2624,#0E4640 58%,#11675A);
+--g-st:radial-gradient(130% 150% at 100% 110%,rgba(255,170,60,.5),transparent 58%),repeating-linear-gradient(118deg,rgba(255,255,255,.04) 0 1px,transparent 1px 7px),linear-gradient(155deg,#2A1808,#4B2A0B 58%,#6D3E0C)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0A100E;--card:#121B17;--bd:#223029;--line:#1E2A24;--tx:#EAF1EC;--mu:#8FA298;--seg:#1A2620;--sh:0 1px 0 rgba(255,255,255,.04) inset,0 14px 28px -16px rgba(0,0,0,.7);--inkbg:#EAF1EC;--inkfg:#0A100E;--dots:rgba(255,255,255,.045);
+--ok-bg:#10392A;--ok-bd:#1B5640;--ok:#6EE2A9;--ok-dot:#3DDC8A;--gen:#FFC878;--gen-dot:#F5A93B;
+--c-sb:#10392A;--c-sc:#6EE2A9;--c-sd:#3DDC8A;--c-ac:#6BEFB8;--c-tint:linear-gradient(150deg,#12302A,#0F2A21);
+--g-sb:#3A2A10;--g-sc:#FFC878;--g-sd:#F5A93B;--g-ac:#FFC36B;--g-tint:linear-gradient(150deg,#2D2313,#33260F);
+--bad-bg:#3A1D1B;--bad-bd:#6A2F2B;--bad:#FF9A92;--info-bg:#16262A;--info-bd:#26434A;--info-tx:#A8CBD2;}}
+:root[data-theme="dark"]{--bg:#0A100E;--card:#121B17;--bd:#223029;--line:#1E2A24;--tx:#EAF1EC;--mu:#8FA298;--seg:#1A2620;--sh:0 1px 0 rgba(255,255,255,.04) inset,0 14px 28px -16px rgba(0,0,0,.7);--inkbg:#EAF1EC;--inkfg:#0A100E;--dots:rgba(255,255,255,.045);
+--ok-bg:#10392A;--ok-bd:#1B5640;--ok:#6EE2A9;--ok-dot:#3DDC8A;--gen:#FFC878;--gen-dot:#F5A93B;
+--c-sb:#10392A;--c-sc:#6EE2A9;--c-sd:#3DDC8A;--c-ac:#6BEFB8;--c-tint:linear-gradient(150deg,#12302A,#0F2A21);
+--g-sb:#3A2A10;--g-sc:#FFC878;--g-sd:#F5A93B;--g-ac:#FFC36B;--g-tint:linear-gradient(150deg,#2D2313,#33260F);
+--bad-bg:#3A1D1B;--bad-bd:#6A2F2B;--bad:#FF9A92;--info-bg:#16262A;--info-bd:#26434A;--info-tx:#A8CBD2;}
+body{font-family:Manrope,Inter,system-ui,sans-serif;font-feature-settings:"tnum" 1;background-color:var(--bg);background-image:radial-gradient(var(--dots) 1.1px,transparent 1.3px);background-size:15px 15px;background-attachment:fixed}
+#dm,body::before{background:var(--bg)}
+.hd h1{font-size:27px;font-weight:800;letter-spacing:-.04em}
+.c{border-radius:20px;box-shadow:var(--sh)}
+.two>a.c,.two>.c{border-radius:18px}
+.ch{font-weight:700;letter-spacing:-.005em}
+.ch svg{width:26px;height:26px;padding:5px;border-radius:9px;background:color-mix(in srgb,currentColor 13%,transparent)}
+.cur{border-color:color-mix(in srgb,var(--sd) 35%,var(--bd));border-radius:22px;box-shadow:var(--sh),0 0 0 4px color-mix(in srgb,var(--sd) 9%,transparent)}
+.st,.gdk.gc,.gdk.gg{border-radius:26px;box-shadow:0 20px 34px -18px color-mix(in srgb,var(--sd) 70%,#000),0 0 0 1px rgba(255,255,255,.09) inset,0 1px 0 rgba(255,255,255,.2) inset}
+.gdk{background:var(--st);border-color:transparent}
+.gdk.gc{background:var(--c-st);--sd:var(--c-sd)}.gdk.gg{background:var(--g-st);--sd:var(--g-sd)}
+.sx b{font-size:18px;font-weight:800;letter-spacing:-.02em}
+.si{border-radius:15px;box-shadow:0 0 18px -2px color-mix(in srgb,var(--ac) 55%,transparent)}
+.gb{border-radius:14px}
+.pill{padding:4px 11px;font-weight:700}.pill::before{box-shadow:0 0 0 3px color-mix(in srgb,var(--sd) 24%,transparent)}
+.big,.n,.pfn,.pfn2,.pc .vv,.vt b{letter-spacing:-.04em}
+.big{font-weight:800}
+.sg,.seg{border-radius:16px;background:var(--seg);box-shadow:inset 0 1px 2px rgba(19,32,26,.08)}
+.sg button,.seg button{border-radius:12px}
+.sg button.on,.seg button.on{background:var(--inkbg);color:var(--inkfg);font-weight:700;box-shadow:0 4px 10px -3px rgba(19,32,26,.45)}
+#nav{background:color-mix(in srgb,var(--card) 88%,transparent);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);border-top:1px solid var(--bd);border-radius:28px 28px 0 0;box-shadow:0 -10px 30px -12px rgba(19,32,26,.25)}
+.tab{font-weight:600}.tab.on::after{display:none}
+.tab.on svg{width:54px;height:30px;padding:3px 15px;border-radius:15px;background:var(--sb);color:var(--sc);fill:none}
+.btn{border-radius:14px;background:var(--inkbg);color:var(--inkfg);box-shadow:0 8px 16px -8px rgba(19,32,26,.55)}.btn.alt{background:var(--seg);color:var(--tx);box-shadow:none}
+.bar,.bar i{border-radius:5px}.bar i{background:linear-gradient(90deg,color-mix(in srgb,var(--sd) 65%,#fff),var(--sd))}
+.note{border-radius:18px;border-color:var(--bd)}
+.pc,.pfk,.sm>*{border-radius:15px}
+.pfdf,.fbar{border-radius:14px}
+dialog{border-radius:30px 30px 0 0}dialog::backdrop{background:rgba(6,14,11,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.grab{width:44px;height:5px;border-radius:3px}
+.x{border-radius:15px}
+.chip,.ph,.upd{font-weight:600}
+input[type=password],input[type=text],input[type=file],textarea,.sel select{border-radius:14px}
+.two .ch{gap:6px}.two .ch svg{width:21px;height:21px;padding:3px;border-radius:7px}
+.fbar{background:#C42F27;color:#fff}.fbb{color:#B3261E}

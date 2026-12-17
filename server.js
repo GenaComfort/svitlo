@@ -8,7 +8,7 @@ const SECRET = E.SECRET || crypto.randomBytes(32).toString('hex');
 const ADMIN_PW = E.ADMIN_PASSWORD || '', INGEST_KEY = E.INGEST_KEY || '';
 const INPUT_A = +E.INPUT_A || 63, GEN_KW = +E.GEN_KW || 260, MIN_V = +E.CITY_MIN_V || 150, STALE = (+E.STALE_MIN || 3) * 60000, DEMO = E.DEMO === '1';
 const PUB = fs.existsSync(path.join(__dirname, 'public', 'index.html')) ? path.join(__dirname, 'public') : __dirname; // запасной вариант: файлы лежат в корне
-const PUB_OK = new Set(['index.html','admin.html','app.js','admin.js','style.css','manifest.webmanifest','sw.js','icon-192.png','icon-512.png','apple-touch-icon.png']);
+const PUB_OK = new Set(['index.html','admin.html','app.js','admin.js','style.css','skin.css','manifest.webmanifest','sw.js','icon-192.png','icon-512.png','apple-touch-icon.png']);
 const RU = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const UKN = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
 const CITY_T = +E.CITY_TARIFF || 4.32;
