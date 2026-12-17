@@ -35,7 +35,7 @@ body{font-family:Manrope,Inter,system-ui,sans-serif;font-feature-settings:"tnum"
 .big{font-weight:800}
 .sg,.seg{border-radius:16px;background:var(--seg);box-shadow:inset 0 1px 2px rgba(19,32,26,.08)}
 .sg button,.seg button{border-radius:12px}
-.sg button.on,.seg button.on{background:var(--inkbg);color:var(--inkfg);font-weight:700;box-shadow:0 4px 10px -3px rgba(19,32,26,.45)}
+.sg button.on,.seg button.on{background:var(--card);color:var(--sc);font-weight:700;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 3px 10px -4px rgba(19,32,26,.3),0 0 0 1px color-mix(in srgb,var(--sd) 22%,transparent)}
 #nav{background:color-mix(in srgb,var(--card) 88%,transparent);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);border-top:1px solid var(--bd);border-radius:28px 28px 0 0;box-shadow:0 -10px 30px -12px rgba(19,32,26,.25)}
 .tab{font-weight:600}.tab.on::after{display:none}
 .tab.on svg{width:54px;height:30px;padding:3px 15px;border-radius:15px;background:var(--sb);color:var(--sc);fill:none}
