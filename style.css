@@ -162,3 +162,5 @@ a.c:active,button:active{transition:transform .08s}a.c:active{transform:scale(.9
 .nosb .c{position:relative;margin:0}
 .nosb .c>*{filter:blur(1.4px) saturate(.75);opacity:.55}
 .nosb .c::after{content:attr(data-nos);position:absolute;right:10px;top:10px;white-space:nowrap;font-size:10.5px;font-weight:700;color:var(--mu);padding:3px 8px;border-radius:999px;background:color-mix(in srgb,var(--card) 88%,transparent);border:1px solid var(--bd)}
+.pfnow{margin-left:auto;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;font-style:normal;font-size:12px;font-weight:700;padding:3px 10px 3px 8px;border-radius:999px;background:var(--seg);color:var(--ink,#13201A)}
+.pfnow b{width:7px;height:7px;border-radius:50%;background:var(--ok-dot)}.pfnow.gen b{background:var(--gen-dot)}.pfnow+.dm{margin-left:6px}
