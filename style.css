@@ -141,3 +141,8 @@ ul.pb{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--bad)}
 .pfg{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pfk{background:var(--seg);border-radius:14px;padding:10px 10px}.pfh{font-size:12px;font-weight:700;color:var(--mu);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}
 .pfn{font-size:22px;font-weight:800;line-height:1.1;letter-spacing:-.03em;white-space:nowrap}.pfn2{white-space:nowrap;font-size:18px;font-weight:800;line-height:1.1;margin-top:8px}.pfs{font-size:12px;font-weight:600;opacity:.85;margin-top:1px}
 .pfbw{display:flex;align-items:center;gap:8px;margin-top:8px}.pfbw .cap{width:42px;flex:none}.pfbw .pfb{flex:1;margin-top:0;height:10px}
+
+.cfl{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-right:26px}.cfl .big{margin-top:4px}.flow{flex:none;overflow:visible;margin-top:2px}
+.flow .fd{fill:var(--fc);animation-name:fdm;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes fdm{0%{transform:translateX(0);opacity:0}12%{opacity:1}88%{opacity:1}100%{transform:translateX(52px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.flow .fd{animation:none;opacity:.9}}
