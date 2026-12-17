@@ -196,9 +196,9 @@ ${[['Сьогодні', dur(g.demo ? 95 : gH.day.gen)], ['Цього місяц�
 }
 function stats() {
   const s = S.st; if (!s) return loading();
-  const p = S.per, H = s.hours[p], tot = H.city + H.gen, cp = tot ? Math.round(H.city / tot * 100) : 0, gp = tot ? 100 - cp : 0, sm = p === 'day' ? ' s' : '';
+  const p = S.per, H = s.hours[p], tot = H.city + H.gen, cp = tot ? Math.round(H.city / tot * 100) : 0, gp = tot ? 100 - cp : 0;
   const seg = [['day', 'День'], ['week', 'Тиждень'], ['month', 'Місяць'], ['year', 'Рік'], ['all', 'Всього']].map(([k, l]) => `<button class="${k === p ? 'on' : ''}" data-a="per" data-v="${k}">${l}</button>`).join('');
-  const box = (l, v, pc, col, cls, ic) => `<section class="c"><div class="ch" style="--ic:${col}">${I(ic)}<span class="cap" style="font-size:12.5px">${l}</span></div><div class="n ${cls}${sm}">${dur(v)}</div><div class="bar"><i style="width:${pc}%;background:${col}"></i></div><div class="cap" style="margin-top:6px">${pc}% від ${dur(tot)}</div></section>`;
+  const box = (l, v, pc, col, cls, ic) => `<section class="c"><div class="ch" style="--ic:${col}">${I(ic)}<span class="cap" style="font-size:12.5px">${l}</span></div><div class="n ${cls}">${dur(v)}</div><div class="bar"><i style="width:${pc}%;background:${col}"></i></div><div class="cap" style="margin-top:6px">${pc}% від ${dur(tot)}</div></section>`;
   let fuel; const D = s.month;
   if (p === 'day' || p === 'week') fuel = '<div class="note">За день і тиждень паливо, гроші та вартість кВт не рахуються: вони з’являються після закриття місяця.</div>';
   else if (!D) fuel = '<div class="note">Паливо, гроші та вартість кВт з’являться, коли буде закрито перший місяць.</div>';
