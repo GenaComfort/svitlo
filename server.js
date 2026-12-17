@@ -46,6 +46,13 @@ function gapMove(items, toFrom) { // toFrom=true: кВт·год провалу 
     A[x] -= amt; A[y] += amt; if (A.d[dk]) { A.d[dk][x] -= amt; A.d[dk][y] += amt; } if (A.m[mk]) { A.m[mk][x] -= amt; A.m[mk][y] += amt; } }
 }
 const GAP_INV_MIN = 15; // скільки хвилин провалу зв'язку вважаємо переключенням джерела
+// відключення за графіком, яке діє «зараз»: те, що охоплює момент now; якщо фактично вимкнули трохи раніше/пізніше — найближче в межах години
+function curOutage(now) {
+  const h0 = hnow(now), segs = []; for (const [off, t] of [[-24, now - 864e5], [0, now], [24, now + 864e5]]) for (const z of (db.sched.days[dstr(t)] || [])) segs.push([z[0] + off, z[1] + off]);
+  segs.sort((a, b) => a[0] - b[0]); const m = []; for (const z of segs) { const l = m[m.length - 1]; if (l && z[0] <= l[1] + 1e-6) l[1] = Math.max(l[1], z[1]); else m.push([z[0], z[1]]); }
+  const inn = m.find(z => z[0] <= h0 && h0 < z[1]) || m.filter(z => z[0] > h0 && z[0] - h0 <= 1).sort((a, b) => a[0] - b[0])[0] || m.filter(z => z[1] <= h0 && h0 - z[1] <= 1).sort((a, b) => b[1] - a[1])[0];
+  if (!inn) return null; const f = x => { const t = Math.round(((x % 24) + 24) % 24 * 60) % 1440; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }; return f(inn[0]) + '–' + f(inn[1]);
+}
 function setMode(m, now) {
   if (m === db.mode) return;
   const n0 = now; // справжній час виклику (now нижче може зсуватися для початку генератора)
@@ -62,8 +69,8 @@ function setMode(m, now) {
     if (pr && pr.m !== m) {
       db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift();
       {
-        const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since);
-        const msgM = m === 'gen' ? { title: '🔴 Світло зникло', body: 'Працює генератор • світло було ' + was, tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося', body: 'Міська мережа • світла не було ' + was, tag: 'mode', k: 'mode' };
+        const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since), so = m === 'gen' ? curOutage(now) : null;
+        const msgM = m === 'gen' ? { title: '🔴 Світло зникло', body: 'Працює генератор • світло було ' + was + (so ? ' • За графіком: ' + so : ''), tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося', body: 'Міська мережа • світла не було ' + was, tag: 'mode', k: 'mode' };
         addFeed(msgM.title, msgM.body); if (Object.keys(db.subs || {}).length) pushTo(() => true, msgM).catch(() => {});
       }
     }
