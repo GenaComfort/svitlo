@@ -666,8 +666,15 @@ function schedObserve(src, date, segs, ts) { // журнал: хто з джер
   if (!e) { e = { date, sig, txt: segsText(segs), first: { src, ts }, second: null, init: !(schedSeen.tg && schedSeen.yasno) }; db.schedLog.push(e); if (db.schedLog.length > 40) db.schedLog.shift(); touch(); }
   else if (!e.second && e.first.src !== src) { e.second = { src, ts }; touch(); }
 }
+// канали часто публікують лише «що лишилося на сьогодні» (минулі відключення зникають зі списку) — це не зміна графіка:
+// для сьогодні залишаємо минулу частину попереднього графіка, а від нового беремо лише те, що ще попереду
+function keepPast(prev, nw, h) {
+  const out = []; for (const z of prev) if (z[0] < h) out.push([z[0], Math.min(z[1], h)]); for (const z of nw) if (z[1] > h) out.push([Math.max(z[0], h), z[1]]);
+  out.sort((a, b) => a[0] - b[0]); const r = []; for (const z of out) { const l = r[r.length - 1]; if (l && z[0] <= l[1] + 1e-6) l[1] = Math.max(l[1], z[1]); else r.push([z[0], z[1]]); } return r;
+}
+const mergeToday = (date, prev, segs, now) => (prev && date === dstr(now) && db.sched.pub && db.sched.pub[date]) ? keepPast(prev, segs, hnow(now)) : segs;
 function applySched(src, date, segs, now, pub) { // застосувати графік дня з джерела; повертає true, якщо щось змінилося
-  const prev = db.sched.days[date]; if (prev && JSON.stringify(prev) === JSON.stringify(segs)) return false;
+  const prev = db.sched.days[date]; segs = mergeToday(date, prev, segs, now); if (prev && JSON.stringify(prev) === JSON.stringify(segs)) return false;
   db.sched.days[date] = segs; (db.sched.pub = db.sched.pub || {})[date] = pub || now; touch(); notifySched([date], now, { [date]: prev }); return true;
 }
 const YASNO = { region: E.YASNO_REGION || '3', dso: E.YASNO_DSO || '301', on: E.YASNO_SCHED !== '0', every: Math.max(20, +E.YASNO_POLL_SEC || 60), fails: 0, next: 0 };
@@ -704,7 +711,7 @@ async function autoSched() {
     const latest = {};
     for (const p of posts.sort((x, y) => x.id - y.id)) {
       const g = parseGroupPost(p, group); if (!g || g.date < today) continue; latest[g.date] = { g, p };
-      if ((db.schedIds[g.date] || 0) < p.id) { if (!(g.date in prev)) prev[g.date] = db.sched.days[g.date]; db.sched.days[g.date] = g.segs; (db.sched.pub = db.sched.pub || {})[g.date] = Math.min(p.ts || now, now); db.schedIds[g.date] = p.id; upd.push(g.date); }
+      if ((db.schedIds[g.date] || 0) < p.id) { if (!(g.date in prev)) prev[g.date] = db.sched.days[g.date]; db.sched.days[g.date] = mergeToday(g.date, db.sched.days[g.date], g.segs, now); (db.sched.pub = db.sched.pub || {})[g.date] = Math.min(p.ts || now, now); db.schedIds[g.date] = p.id; upd.push(g.date); }
     }
     for (const { g, p } of Object.values(latest)) schedObserve('tg', g.date, g.segs, Math.min(p.ts || now, now));
     schedSeen.tg = true;
