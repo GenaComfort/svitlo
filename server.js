@@ -142,6 +142,19 @@ function genMeterOut(now) { // лічильник моточасів на пан
   const m = db.genMeter; if (!m) return null; const add = hoursIn(m.ts, now).gen / 60;
   return { v: m.v, ts: m.ts, cur: Math.round(m.v + add), add: Math.round(add * 10) / 10 };
 }
+const fuelCfg = () => { const c = db.refuelCfg || {}; const tank = Math.min(100, Math.max(1, +c.tank || 10)), warn = Math.min(tank, Math.max(0.5, +c.warn || 9)); return { tank, warn, apts: Array.isArray(c.apts) ? c.apts : [] }; };
+function fuelOut(now) { // заправка: бак вистачає на N годин роботи генератора; рахуємо моточаси після позначки «заправлено»
+  const r = db.refuel, c = fuelCfg(); if (!r) return { has: false, tank: c.tank, warn: c.warn, apts: c.apts };
+  const run = Math.round((r.base || 0) + hoursIn(r.ts, now).gen), left = Math.max(0, Math.round(c.tank * 60 - run)), toWarn = Math.max(0, Math.round(c.warn * 60 - run));
+  return { has: true, ts: r.ts, base: r.base || 0, run, left, toWarn, tank: c.tank, warn: c.warn, apts: c.apts, w: !!r.w, c: !!r.c };
+}
+function pushFuel(now) {
+  const r = db.refuel; if (!r) return; const f = fuelOut(now), dd = m => { m = Math.max(0, Math.round(m)); return Math.floor(m / 60) + ' год ' + String(m % 60).padStart(2, '0') + ' хв'; };
+  const go = (crit) => { const title = crit ? '⛽ Генератор: час заправляти!' : '⛽ Пора заправити генератор', body = crit ? 'Відпрацював ' + dd(f.run) + ' після заправки — бак на межі. Заправте якнайшвидше.' : 'Відпрацював ' + dd(f.run) + ' після заправки, бака вистачить ще ≈ ' + dd(f.left) + '.';
+    ownSend(title, body); if (f.apts.length) pushTo(x => f.apts.includes(x.apt), { k: 'fuel', title, body, tag: 'fuel-' + (crit ? 'c' : 'w'), url: '/#sys' }).catch(() => {}); for (const a of f.apts) addFeed(title, body, a); };
+  if (f.run >= f.tank * 60 && !r.c) { r.c = 1; r.w = 1; touch(); go(true); }
+  else if (f.run >= f.warn * 60 && !r.w && !r.c) { r.w = 1; touch(); go(false); }
+}
 function sysData(now, mode, apts) {
   const td = dstr(now), mk = td.slice(0, 7), act = mode === 'gen' ? 'gen' : 'city', dev = db.dev[act === 'gen' ? 'generator' : 'city'];
   const ag = aggHouse(now), agOk = !!(ag && ag.c.length && ag.hasC), real = agOk || !!(dev && now - dev.ts < STALE && dev.c && dev.c.length);
@@ -230,7 +243,7 @@ function state(aptQ) {
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final, idle: mo.idle, idleApt: mo.idleApt, otherAll: mo.otherAll, otherApt: mo.otherApt, kwh: mo.tot ? mo.tot.c : 0, avgKw: mo.avgKw || (mo.moto && mo.tot ? +(mo.tot.c / mo.moto).toFixed(2) : 0), lph: mo.lph || (mo.moto ? +(mo.fuelL / mo.moto).toFixed(2) : 0), lpk: mo.lpk || (mo.tot && mo.tot.c ? +(mo.fuelL / mo.tot.c).toFixed(3) : 0) } : null;
   const avlog = ((A && A.vlog) || []).slice(-10).reverse().map(e => ({ s: e.s, e: e.e, k: e.k, ph: e.ph, v: e.v, src: e.src || 'city' }));
   if (isDemo && !avlog.length) [[3.2, 0.1, 'sag', 'B', 198, 'city'], [9.5, 0.05, 'swell', 'A', 257, 'generator'], [27, 0.3, 'sag', 'C', 187, 'city']].forEach(([ago, d, k, ph, v, src]) => avlog.push({ s: now - ago * 36e5, e: now - (ago - d) * 36e5, k, ph, v, src, demo: true }));
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: (f => f.has ? { run: f.run, left: f.left, tank: f.tank } : null)(fuelOut(now)), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -370,7 +383,7 @@ async function pushOne(s, msg) {
 }
 db.feed = db.feed || []; db.afeed = db.afeed || {};
 function addFeed(t, b, apt) { const L = apt ? (db.afeed[apt] = db.afeed[apt] || []) : db.feed; L.push({ ts: Date.now(), t, b }); if (L.length > (apt ? 20 : 50)) L.shift(); touch(); }
-const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік і зміни в ньому', soon: 'За 30 хвилин до відключення', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора', volt: 'Напруга у квартирі: просадка, стрибок, зникла фаза' };
+const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік і зміни в ньому', soon: 'За 30 хвилин до відключення', fuel: 'Пора заправити генератор', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора', volt: 'Напруга у квартирі: просадка, стрибок, зникла фаза' };
 const fmtN = n => Math.round(n).toLocaleString('uk-UA').replace(/ /g, ' ');
 const hhmm = h => { const t = Math.round(h * 60); return String(Math.floor(t / 60) % 24 || (t >= 1440 ? 24 : 0)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 const inQuiet = (q, now) => { if (!q || !q.on) return false; const h = Math.floor(hnow(now)), f = +q.from, t = +q.to; return f === t ? false : f < t ? h >= f && h < t : h >= f || h < t; };
@@ -493,7 +506,7 @@ async function handle(req, res) {
   }
   if (p.startsWith('/api/admin/')) {
     if (!isAdm()) return send(res, 401, { error: 'admin' });
-    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), mqtt: mqttInfo() }); }
+    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), fuel: fuelOut(now), mqtt: mqttInfo() }); }
     if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
     if (p === '/api/admin/month' && M === 'GET') { const m = db.months[u.searchParams.get('id') || '']; return m ? send(res, 200, m) : send(res, 404, { error: 'Місяць не знайдено' }); }
     if (p === '/api/admin/month' && M === 'POST') {
@@ -507,6 +520,13 @@ async function handle(req, res) {
       if (b.del) delete db.mqttDevs[id];
       else { const role = b.role === 'city' ? 'city' : 'apt', apt = String(b.apt || '').trim(); if (role === 'apt' && (!db.apts[apt] || apt === DEMO_ID)) return send(res, 400, { error: 'Такої квартири немає' }); db.mqttDevs[id] = { role, apt: role === 'apt' ? apt : '' }; }
       touch(); save(); return send(res, 200, { ok: true });
+    }
+    if (p === '/api/admin/refuel' && M === 'POST') {
+      const d = await json(req, 1e4), now = Date.now();
+      if (d.cfg) { const tank = Math.round(+d.cfg.tank * 10) / 10, warn = Math.round(+d.cfg.warn * 10) / 10; if (!(tank >= 1 && tank <= 100) || !(warn >= 0.5 && warn <= tank)) return send(res, 400, { error: 'Попередження має бути не більше, ніж запас бака' }); const apts = String(d.cfg.apts || '').split(/[,;\s]+/).map(x => x.trim()).filter(Boolean).slice(0, 60); db.refuelCfg = { tank, warn, apts }; if (db.refuel) { const f = fuelOut(now); db.refuel.w = f.run >= warn * 60 ? 1 : 0; db.refuel.c = f.run >= tank * 60 ? 1 : 0; } touch(); return send(res, 200, { ok: true, fuel: fuelOut(now) }); }
+      if (d.clear) { delete db.refuel; touch(); return send(res, 200, { ok: true, fuel: fuelOut(now) }); }
+      const used = Math.round((+d.used || 0) * 60); if (!(used >= 0 && used <= 100 * 60)) return send(res, 400, { error: 'Некоректні години' });
+      db.refuel = { ts: now, base: used, w: 0, c: 0 }; addFeed('⛽ Генератор заправлено', 'Відлік до наступної заправки почато заново.'); touch(); return send(res, 200, { ok: true, fuel: fuelOut(now) });
     }
     if (p === '/api/admin/genmeter' && M === 'POST') {
       const d = await json(req, 1e4), v = Math.round(+d.v * 10) / 10; if (!Number.isFinite(v) || v < 0 || v > 1e6) return send(res, 400, { error: 'Некоректне значення' });
@@ -713,7 +733,7 @@ function demoInit() {
 
 // ---------- фонові задачі ----------
 function tick() {
-  const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now); pushOwner(now);
+  const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now); pushOwner(now); pushFuel(now);
   { const src0 = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, ag = (db.mode === 'gen' || db.mode === 'city') ? aggHouse(now) : null, src = ag ? { ts: now, p: ag.p } : (src0 && now - src0.ts < STALE ? src0 : null), last = db.hist[db.hist.length - 1];
     if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); if (db.mode === 'gen') { const L2 = db.histG[db.histG.length - 1]; if (L2 && L2.t === hb) { L2.p = +((L2.p * L2.n + pv) / (L2.n + 1)).toFixed(2); L2.n++; } else db.histG.push({ t: hb, p: pv, n: 1 }); if (db.histG.length > 840) db.histG.shift(); } } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }
