@@ -1,0 +1,50 @@
+/* Вигляд A «Аврора»: скло, м'які кольорові плями, колір залежить від режиму. ?skin=a */
+:root{--bg:#E8F1F0;--card:rgba(255,255,255,.62);--bd:rgba(255,255,255,.9);--line:rgba(20,60,55,.10);--tx:#0D1B1A;--mu:#587170;--seg:rgba(20,60,55,.07);--sh:0 14px 34px -16px rgba(20,70,60,.35);--ok-bg:rgba(20,166,111,.14);--ok-bd:rgba(20,166,111,.3);--ok:#0A6B4B;--ok-dot:#12A56F;--gen:#8A4B00;--gen-dot:#F08A0A;
+--c-sb:rgba(20,166,111,.16);--c-sc:#0A6B4B;--c-sd:#12A56F;--c-ac:#8CF5CC;--c-tint:linear-gradient(135deg,rgba(255,255,255,.7),rgba(190,245,220,.55));
+--g-sb:rgba(240,138,10,.17);--g-sc:#7A4300;--g-sd:#F08A0A;--g-ac:#FFD08A;--g-tint:linear-gradient(135deg,rgba(255,255,255,.7),rgba(255,224,170,.55));
+--bad-bg:rgba(229,83,75,.13);--bad-bd:rgba(229,83,75,.3);--bad:#B3261E;--info-bg:rgba(90,130,255,.12);--info-bd:rgba(90,130,255,.28);--info-tx:#27408C;
+--mesh:radial-gradient(60% 38% at 8% 0%,rgba(70,225,170,.45),transparent 70%),radial-gradient(55% 40% at 100% 18%,rgba(110,150,255,.32),transparent 70%),radial-gradient(70% 45% at 40% 100%,rgba(120,230,210,.35),transparent 70%);--gmesh:radial-gradient(60% 38% at 8% 0%,rgba(255,190,90,.5),transparent 70%),radial-gradient(55% 40% at 100% 18%,rgba(255,130,110,.3),transparent 70%),radial-gradient(70% 45% at 40% 100%,rgba(255,215,120,.35),transparent 70%);--glass:rgba(255,255,255,.55);--gi:rgba(255,255,255,.95);--inkbg:rgba(255,255,255,.95);--inkfg:#0D1B1A;}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#070D0F;--card:rgba(255,255,255,.065);--bd:rgba(255,255,255,.11);--line:rgba(255,255,255,.09);--tx:#EAF4F1;--mu:#8CA6A1;--seg:rgba(255,255,255,.07);--sh:0 16px 36px -18px rgba(0,0,0,.8);--ok-bg:rgba(61,220,138,.14);--ok-bd:rgba(61,220,138,.3);--ok:#6EE2A9;--ok-dot:#3DDC8A;--gen:#FFC878;--gen-dot:#F5A93B;
+--c-sb:rgba(61,220,138,.16);--c-sc:#6EE2A9;--c-sd:#3DDC8A;--c-ac:#8CF5CC;--c-tint:linear-gradient(135deg,rgba(61,220,138,.14),rgba(255,255,255,.04));
+--g-sb:rgba(245,169,59,.16);--g-sc:#FFC878;--g-sd:#F5A93B;--g-ac:#FFD08A;--g-tint:linear-gradient(135deg,rgba(245,169,59,.15),rgba(255,255,255,.04));
+--bad-bg:rgba(255,123,114,.14);--bad-bd:rgba(255,123,114,.3);--bad:#FF9A92;--info-bg:rgba(120,160,255,.14);--info-bd:rgba(120,160,255,.28);--info-tx:#B4C8FF;
+--mesh:radial-gradient(60% 38% at 8% 0%,rgba(20,170,120,.34),transparent 70%),radial-gradient(55% 40% at 100% 18%,rgba(70,110,255,.26),transparent 70%),radial-gradient(70% 45% at 40% 100%,rgba(20,160,150,.26),transparent 70%);--gmesh:radial-gradient(60% 38% at 8% 0%,rgba(230,130,20,.34),transparent 70%),radial-gradient(55% 40% at 100% 18%,rgba(230,80,70,.24),transparent 70%),radial-gradient(70% 45% at 40% 100%,rgba(240,170,40,.24),transparent 70%);--glass:rgba(255,255,255,.07);--gi:rgba(255,255,255,.14);--inkbg:rgba(255,255,255,.16);--inkfg:#fff;}}
+:root[data-theme="dark"]{--bg:#070D0F;--card:rgba(255,255,255,.065);--bd:rgba(255,255,255,.11);--line:rgba(255,255,255,.09);--tx:#EAF4F1;--mu:#8CA6A1;--seg:rgba(255,255,255,.07);--sh:0 16px 36px -18px rgba(0,0,0,.8);--ok-bg:rgba(61,220,138,.14);--ok-bd:rgba(61,220,138,.3);--ok:#6EE2A9;--ok-dot:#3DDC8A;--gen:#FFC878;--gen-dot:#F5A93B;
+--c-sb:rgba(61,220,138,.16);--c-sc:#6EE2A9;--c-sd:#3DDC8A;--c-ac:#8CF5CC;--c-tint:linear-gradient(135deg,rgba(61,220,138,.14),rgba(255,255,255,.04));
+--g-sb:rgba(245,169,59,.16);--g-sc:#FFC878;--g-sd:#F5A93B;--g-ac:#FFD08A;--g-tint:linear-gradient(135deg,rgba(245,169,59,.15),rgba(255,255,255,.04));
+--bad-bg:rgba(255,123,114,.14);--bad-bd:rgba(255,123,114,.3);--bad:#FF9A92;--info-bg:rgba(120,160,255,.14);--info-bd:rgba(120,160,255,.28);--info-tx:#B4C8FF;
+--mesh:radial-gradient(60% 38% at 8% 0%,rgba(20,170,120,.34),transparent 70%),radial-gradient(55% 40% at 100% 18%,rgba(70,110,255,.26),transparent 70%),radial-gradient(70% 45% at 40% 100%,rgba(20,160,150,.26),transparent 70%);--gmesh:radial-gradient(60% 38% at 8% 0%,rgba(230,130,20,.34),transparent 70%),radial-gradient(55% 40% at 100% 18%,rgba(230,80,70,.24),transparent 70%),radial-gradient(70% 45% at 40% 100%,rgba(240,170,40,.24),transparent 70%);--glass:rgba(255,255,255,.07);--gi:rgba(255,255,255,.14);--inkbg:rgba(255,255,255,.16);--inkfg:#fff;}
+
+:root{--c-st:radial-gradient(120% 120% at 0% 0%,rgba(255,255,255,.3),transparent 45%),linear-gradient(135deg,#0E8F6C,#13B39F 58%,#35D6B4);--g-st:radial-gradient(120% 120% at 0% 0%,rgba(255,255,255,.3),transparent 45%),linear-gradient(135deg,#E5560C,#F59A0B 58%,#FFC247)}
+body{font-family:Onest,Manrope,Inter,system-ui,sans-serif;background-color:var(--bg);background-image:var(--mesh);background-attachment:fixed;background-repeat:no-repeat;transition:background .6s}
+body[data-mode=gen]{background-image:var(--gmesh)}
+#dm,body::before{background:color-mix(in srgb,var(--bg) 55%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.hd h1{font-size:28px;font-weight:800;letter-spacing:-.045em}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:28px;padding:14px 16px;-webkit-backdrop-filter:blur(20px) saturate(1.7);backdrop-filter:blur(20px) saturate(1.7);box-shadow:var(--sh),0 1px 0 var(--gi) inset}
+.two>.c{border-radius:24px;padding:13px 14px}
+.cur{background:var(--tint);border-radius:30px;border-color:color-mix(in srgb,var(--sd) 40%,transparent);box-shadow:var(--sh),0 0 0 5px color-mix(in srgb,var(--sd) 10%,transparent)}
+.ch{font-weight:700}
+.ch svg{width:28px;height:28px;padding:6px;border-radius:50%;background:linear-gradient(135deg,var(--sd),color-mix(in srgb,var(--sd) 55%,#fff));color:#fff;box-shadow:0 4px 10px -3px color-mix(in srgb,var(--sd) 70%,transparent)}
+.two .ch{gap:6px}.two .ch svg{width:22px;height:22px;padding:4px}
+.gdk .ch svg,.hero .ch svg,.info .ch svg,.fbar svg{background:rgba(255,255,255,.2);box-shadow:none;color:#fff}
+.st,.gdk.gc,.gdk.gg{border-radius:30px;border:1px solid rgba(255,255,255,.35);box-shadow:0 24px 40px -18px color-mix(in srgb,var(--sd) 85%,#000),0 1px 0 rgba(255,255,255,.4) inset;color:#fff}
+.st{background:var(--st)}.gdk{background:var(--st);backdrop-filter:none;-webkit-backdrop-filter:none}.gdk.gc{background:var(--c-st)}.gdk.gg{background:var(--g-st)}
+.st .si,.si{border-radius:50%;border:0;background:rgba(255,255,255,.22);color:#fff;box-shadow:0 0 0 6px rgba(255,255,255,.1)}
+.sx b{font-size:19px;font-weight:800;letter-spacing:-.025em}.sx span{color:rgba(255,255,255,.85)}
+.gb{border-radius:18px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.4)}
+.big{font-weight:800;letter-spacing:-.05em}.big,.n,.pfn,.pfn2{letter-spacing:-.045em}
+.pill{background:color-mix(in srgb,var(--sd) 18%,rgba(255,255,255,.4));padding:4px 12px}
+.sg,.seg{border-radius:20px;background:var(--seg);box-shadow:inset 0 1px 2px rgba(0,0,0,.05)}
+.sg button,.seg button{border-radius:16px}
+.sg button.on,.seg button.on{background:var(--inkbg);color:var(--inkfg);font-weight:700;box-shadow:0 6px 14px -6px rgba(0,0,0,.35)}
+#nav{background:color-mix(in srgb,var(--bg) 60%,transparent);-webkit-backdrop-filter:blur(22px) saturate(1.8);backdrop-filter:blur(22px) saturate(1.8);border-top:1px solid var(--bd);border-radius:30px 30px 0 0;box-shadow:0 -12px 34px -14px rgba(0,0,0,.25)}
+.tab.on::after{display:none}.tab.on svg{width:56px;height:32px;padding:4px 16px;border-radius:16px;background:linear-gradient(135deg,var(--sd),color-mix(in srgb,var(--sd) 55%,#fff));color:#fff;fill:none;box-shadow:0 8px 16px -6px color-mix(in srgb,var(--sd) 80%,transparent)}
+.tab.on{color:var(--tx)}
+.btn{border-radius:16px;background:linear-gradient(135deg,var(--sd),color-mix(in srgb,var(--sd) 60%,#fff));color:#fff;box-shadow:0 10px 20px -8px color-mix(in srgb,var(--sd) 80%,transparent)}.btn.alt{background:var(--seg);color:var(--tx);box-shadow:none}
+.bar,.bar i{border-radius:6px}.bar{height:10px}.bar i{height:10px;background:linear-gradient(90deg,color-mix(in srgb,var(--sd) 60%,#fff),var(--sd))}
+.pc,.pfk,.sm>*{border-radius:18px;background:var(--seg);border-color:transparent}
+.note{border-radius:22px}
+.fbar{background:linear-gradient(135deg,#D8362D,#F0603A);border-radius:22px}.fbb{color:#B3261E}
+dialog{border-radius:32px 32px 0 0;background:color-mix(in srgb,var(--bg) 82%,#fff);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}dialog::backdrop{background:rgba(5,12,12,.5);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+input[type=password],input[type=text],input[type=file],textarea,.sel select{border-radius:16px;background:var(--seg);border-color:transparent}
+.pfdf{border-radius:16px}
