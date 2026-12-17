@@ -19,7 +19,8 @@ fs.mkdirSync(DATA, { recursive: true });
 const DBF = path.join(DATA, 'db.json');
 let db = { apts: {}, dev: {}, periods: [], events: [], months: {}, pins: {}, sched: { group: E.OUTAGE_GROUP || '15.1', days: {} }, mode: 'unknown', modeSince: Date.now(), lastIngest: 0 };
 try { Object.assign(db, JSON.parse(fs.readFileSync(DBF, 'utf8'))); } catch (e) {}
-db.hist = db.hist || []; db.histH = db.histH || []; db.vlog = db.vlog || []; db.logins = db.logins || [];
+db.hist = db.hist || []; db.histH = db.histH || []; db.histG = db.histG || [];
+if (!db.histG.length) for (const h of db.hist) { if (h.m !== 'gen') continue; const hb = Math.floor(h.t / 36e5) * 36e5, L = db.histG[db.histG.length - 1]; if (L && L.t === hb) { L.p = +((L.p * L.n + h.p) / (L.n + 1)).toFixed(2); L.n++; } else db.histG.push({ t: hb, p: h.p, n: 1 }); } // лише години роботи генератора db.vlog = db.vlog || []; db.logins = db.logins || [];
 let dirty = false;
 const touch = () => { dirty = true; };
 function save() { if (!dirty) return; dirty = false; const t = DBF + '.tmp'; fs.writeFileSync(t, JSON.stringify(db)); fs.renameSync(t, DBF); }
@@ -160,10 +161,11 @@ function sysData(now, mode, apts) {
   if (hist.length < 6) { hDemo = true; hist = []; const segs = d => db.sched.days[d] || [];
     for (let t = Math.floor((now - 864e5) / HIST_STEP) * HIST_STEP; t <= now; t += HIST_STEP) { const h = hnow(t), dd = dstr(t), gen = segs(dd).some(q => q[0] <= h && h < q[1]);
       hist.push({ t, p: +Math.max(2, 17 + 9 * Math.sin((h - 9) / 24 * 6.283) + 3 * Math.sin(t / 2e6) + 2 * Math.sin(t / 7e5)).toFixed(1), m: gen ? 'gen' : 'city' }); } }
+  hist = hist.filter(h => h.m === 'gen'); // у «Енергії» лише генератор
   const mN = mid(now), dpw = h => 17 + 9 * Math.sin((h - 9) / 24 * 6.283), cmp = { t: [], y: [] }, wk = [], mon = [];
   if (!hDemo) {
-    for (const h of db.hist) { if (h.t >= mN) cmp.t.push([+((h.t - mN) / 36e5).toFixed(2), h.p]); else if (h.t >= mN - 864e5) cmp.y.push([+((h.t - mN + 864e5) / 36e5).toFixed(2), h.p]); }
-        const dm = {}; for (const x of db.histH) { const k = dstr(x.t); (dm[k] = dm[k] || []).push(x.p); }
+    for (const h of db.hist) { if (h.m !== 'gen') continue; if (h.t >= mN) cmp.t.push([+((h.t - mN) / 36e5).toFixed(2), h.p]); else if (h.t >= mN - 864e5) cmp.y.push([+((h.t - mN + 864e5) / 36e5).toFixed(2), h.p]); }
+        const dm = {}; for (const x of db.histG) { const k = dstr(x.t); (dm[k] = dm[k] || []).push(x.p); }
     for (let i = 29; i >= 0; i--) { const k = dstr(now - i * 864e5), a = dm[k]; mon.push({ d: k.slice(8) + '.' + k.slice(5, 7), p: a ? +(a.reduce((q, z) => q + z, 0) / a.length).toFixed(1) : null }); }
   } else {
     const hh = hnow(now); for (let h = 0; h <= hh; h += 0.25) cmp.t.push([+h.toFixed(2), +(dpw(h) + 2 * Math.sin(h * 3)).toFixed(1)]); for (let h = 0; h <= 24; h += 0.25) cmp.y.push([+h.toFixed(2), +(dpw(h) * 1.08 + 2 * Math.sin(h * 2.3)).toFixed(1)]);
@@ -704,7 +706,7 @@ function demoInit() {
 function tick() {
   const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now); pushOwner(now);
   { const src0 = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, ag = (db.mode === 'gen' || db.mode === 'city') ? aggHouse(now) : null, src = ag ? { ts: now, p: ag.p } : (src0 && now - src0.ts < STALE ? src0 : null), last = db.hist[db.hist.length - 1];
-    if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
+    if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); if (db.mode === 'gen') { const L2 = db.histG[db.histG.length - 1]; if (L2 && L2.t === hb) { L2.p = +((L2.p * L2.n + pv) / (L2.n + 1)).toFixed(2); L2.n++; } else db.histG.push({ t: hb, p: pv, n: 1 }); if (db.histG.length > 840) db.histG.shift(); } } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }
   const old = dstr(now - 3 * 864e5); for (const k of Object.keys(db.sched.days)) if (k < old) { delete db.sched.days[k]; touch(); }
   save();
