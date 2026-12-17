@@ -11,5 +11,11 @@ self.addEventListener('push', e => {
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
+  if (e.action === 'refuel') { // кнопка «Заправлено» у пуші: відмічаємо без відкриття застосунку
+    e.waitUntil((async () => { let ok = false; try { const r = await fetch('/api/refuel', { method: 'POST', credentials: 'same-origin' }); ok = r.ok; } catch (_) {}
+      if (ok) await self.registration.showNotification('✅ Генератор заправлено', { body: 'Відлік до наступної заправки почато.', icon: '/icon-192.png', badge: '/icon-192.png', tag: 'fuel-done', data: { url: '/' } });
+      else { const l = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }); if (l.length && 'focus' in l[0]) return l[0].focus(); return self.clients.openWindow('/'); } })());
+    return;
+  }
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { for (const c of l) if ('focus' in c) return c.focus(); return self.clients.openWindow((e.notification.data && e.notification.data.url) || '/'); }));
 });

@@ -148,10 +148,17 @@ function fuelOut(now) { // заправка: бак вистачає на N го
   const run = Math.round((r.base || 0) + hoursIn(r.ts, now).gen), left = Math.max(0, Math.round(c.tank * 60 - run)), toWarn = Math.max(0, Math.round(c.warn * 60 - run));
   return { has: true, ts: r.ts, base: r.base || 0, run, left, toWarn, tank: c.tank, warn: c.warn, apts: c.apts, w: !!r.w, c: !!r.c };
 }
+function fuelFor(aptQ, now) { // що бачить квартира: чергова (duty) — банер і кнопка «Заправлено»; решта — лише години
+  const f = fuelOut(now), demo = DEMO_ON && aptQ === DEMO_ID, duty = demo || (!!aptQ && f.apts.includes(aptQ));
+  if (demo) return { has: true, run: 552, left: 48, tank: f.tank, warn: f.warn, need: true, crit: false, duty: true, demo: true };
+  if (!f.has && !duty) return null;
+  const need = !f.has || f.run >= f.warn * 60;
+  return { has: f.has, run: f.run || 0, left: f.has ? f.left : null, tank: f.tank, warn: f.warn, need, crit: f.has && f.run >= f.tank * 60, duty, ts: f.ts || null, by: (db.refuel && db.refuel.by) || null };
+}
 function pushFuel(now) {
   const r = db.refuel; if (!r) return; const f = fuelOut(now), dd = m => { m = Math.max(0, Math.round(m)); return Math.floor(m / 60) + ' год ' + String(m % 60).padStart(2, '0') + ' хв'; };
   const go = (crit) => { const title = crit ? '⛽ Генератор: час заправляти!' : '⛽ Пора заправити генератор', body = crit ? 'Відпрацював ' + dd(f.run) + ' після заправки — бак на межі. Заправте якнайшвидше.' : 'Відпрацював ' + dd(f.run) + ' після заправки, бака вистачить ще ≈ ' + dd(f.left) + '.';
-    ownSend(title, body); if (f.apts.length) pushTo(x => f.apts.includes(x.apt), { k: 'fuel', title, body, tag: 'fuel-' + (crit ? 'c' : 'w'), url: '/#sys' }).catch(() => {}); for (const a of f.apts) addFeed(title, body, a); };
+    const act = [{ action: 'refuel', title: '✅ Заправлено' }]; ownSend(title, body, { tag: 'fuel', actions: act, url: '/#sys' }); if (f.apts.length) pushTo(x => f.apts.includes(x.apt), { k: 'fuel', title, body, tag: 'fuel-' + (crit ? 'c' : 'w'), url: '/#sys', actions: act }).catch(() => {}); for (const a of f.apts) addFeed(title, body, a); };
   if (f.run >= f.tank * 60 && !r.c) { r.c = 1; r.w = 1; touch(); go(true); }
   else if (f.run >= f.warn * 60 && !r.w && !r.c) { r.w = 1; touch(); go(false); }
 }
@@ -243,7 +250,7 @@ function state(aptQ) {
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final, idle: mo.idle, idleApt: mo.idleApt, otherAll: mo.otherAll, otherApt: mo.otherApt, kwh: mo.tot ? mo.tot.c : 0, avgKw: mo.avgKw || (mo.moto && mo.tot ? +(mo.tot.c / mo.moto).toFixed(2) : 0), lph: mo.lph || (mo.moto ? +(mo.fuelL / mo.moto).toFixed(2) : 0), lpk: mo.lpk || (mo.tot && mo.tot.c ? +(mo.fuelL / mo.tot.c).toFixed(3) : 0) } : null;
   const avlog = ((A && A.vlog) || []).slice(-10).reverse().map(e => ({ s: e.s, e: e.e, k: e.k, ph: e.ph, v: e.v, src: e.src || 'city' }));
   if (isDemo && !avlog.length) [[3.2, 0.1, 'sag', 'B', 198, 'city'], [9.5, 0.05, 'swell', 'A', 257, 'generator'], [27, 0.3, 'sag', 'C', 187, 'city']].forEach(([ago, d, k, ph, v, src]) => avlog.push({ s: now - ago * 36e5, e: now - (ago - d) * 36e5, k, ph, v, src, demo: true }));
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: (f => f.has ? { run: f.run, left: f.left, tank: f.tank } : null)(fuelOut(now)), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -376,7 +383,7 @@ function vapidAuth(endpoint) {
 }
 async function pushOne(s, msg) {
   try {
-    const r = await fetch(s.ep, { method: 'POST', headers: { Authorization: vapidAuth(s.ep), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: String(msg.ttl || 3600), Urgency: 'high' }, body: pushEncrypt(JSON.stringify({ title: msg.title, body: msg.body, tag: msg.tag, url: msg.url }), s.p256dh, s.auth) });
+    const r = await fetch(s.ep, { method: 'POST', headers: { Authorization: vapidAuth(s.ep), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: String(msg.ttl || 3600), Urgency: 'high' }, body: pushEncrypt(JSON.stringify({ title: msg.title, body: msg.body, tag: msg.tag, url: msg.url, actions: msg.actions }), s.p256dh, s.auth) });
     if (r.status === 404 || r.status === 410) { delete db.subs[s.ep]; touch(); return 'gone'; }
     return r.ok ? 'ok' : 'err ' + r.status + ' ' + (await r.text()).slice(0, 120);
   } catch (e) { return 'err ' + e.message; }
@@ -434,7 +441,7 @@ function vwatchApt(a, vs, ts) {
     }
   });
 }
-const ownSend = (title, body) => pushTo(s => s.owner, { k: 'own', title, body, tag: 'own' }).catch(() => {});
+const ownSend = (title, body, x) => pushTo(s => s.owner, { k: 'own', title, body, tag: 'own', ...(x || {}) }).catch(() => {});
 let ownSince = Date.now();
 function pushOwner(now) {
   if (!Object.values(db.subs).some(s => s.owner)) return; db.own = db.own || { apt: {} }; db.own.apt = db.own.apt || {};
@@ -457,6 +464,14 @@ async function handle(req, res) {
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
   const isAdm = () => chkTok(ck.adm, 'adm') === '1';
   if (p === '/health') return send(res, 200, { ok: true, mode: db.mode });
+  if (p === '/api/refuel' && M === 'POST') { // «Заправлено» — чергова квартира (кабінет/пуш) або адмін
+    const now = Date.now(), me = chkTok(ck.apt, 'apt'), who = isAdm() ? 'admin' : me;
+    if (!who) return send(res, 401, { error: 'login' });
+    if (who === DEMO_ID) return send(res, 200, { ok: true, demo: true });
+    if (who !== 'admin' && !fuelCfg().apts.includes(who)) return send(res, 403, { error: 'not duty' });
+    db.refuel = { ts: now, base: 0, w: 0, c: 0, by: who === 'admin' ? 'admin' : who }; addFeed('⛽ Генератор заправлено', who === 'admin' ? 'Відмітив адміністратор.' : 'Відмітила кв. ' + who + '.'); if (who !== 'admin') ownSend('⛽ Генератор заправлено', 'Відмітила кв. ' + who + '. Відлік до наступної заправки почато.', { tag: 'fuel' }); touch();
+    return send(res, 200, { ok: true });
+  }
   if (p === '/api/push/key' && M === 'GET') return send(res, 200, { key: vapid().pub });
   if (p.startsWith('/api/push/') && M === 'POST') {
     const me = chkTok(ck.apt, 'apt'); if (!me && !isAdm()) return send(res, 401, { error: 'login' });

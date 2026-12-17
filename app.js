@@ -191,7 +191,7 @@ ${[['Середній струм', gm ? f1(tot / 3) + ' А · ' + f2(y.phases.re
   const chart = `<section class="c"><div class="ch">${I('clock')}<span>Потужність · генератор</span>${dmx}</div>${segC}<svg viewBox="0 0 320 118" class="gr" role="img" aria-label="Графік потужності">${svg}</svg>${body}<div class="cap" style="margin-top:8px">${leg}</div></section>`;
   const g = y.gh, gmx = Math.max(1, ...g.days.map(x => x.min)), gH = s.hours;
   const gen = `<section class="c"><div class="ch">${I('gen')}<span>Робота генератора</span>${dm(g.demo)}</div><div class="wk">${g.days.map(x => `<div><b>${x.min ? f1(x.min / 60) : '0'}</b><span style="height:${Math.max(4, x.min / gmx * 70)}px"><i style="height:100%"></i></span><em>${esc(x.d)}</em></div>`).join('')}</div><div class="cap" style="margin:8px 0 4px">годин за добу, останні 7 днів</div>
-${(s.fuel ? [['Після заправки відпрацював', dur(s.fuel.run)], ['До заправки', s.fuel.left ? '≈ ' + dur(s.fuel.left) : 'пора заправляти']] : []).concat([['Сьогодні', dur(g.demo ? 95 : gH.day.gen)], ['Цього місяця', dur(g.demo ? 1180 : gH.month.gen)], ['Моточаси, ' + (g.last ? g.last.title.toLowerCase() : 'минулий місяць'), g.last ? nf(g.last.v) + ' год' : '—'], ['Моточаси, усього в обліку', g.all ? nf(g.all) + ' год' : '—'], ['Лічильник генератора', g.meter ? (g.meter.add >= 0.5 ? '≈ ' : '') + nf(g.meter.cur) + ' год' : '—']]).map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}<div class="cap" style="margin-top:6px">${g.meter ? 'Показання на панелі генератора: ' + nf(g.meter.v) + ' год (знято ' + dmH(g.meter.ts).slice(0, 5) + '), далі додаються моточаси за датчиками.' : 'Показання панелі генератора вносить адміністратор.'}</div></section>`;
+${(s.fuel && s.fuel.has ? [['Після заправки відпрацював', dur(s.fuel.run)], ['До заправки', s.fuel.left ? '≈ ' + dur(s.fuel.left) : 'пора заправляти']] : []).concat([['Сьогодні', dur(g.demo ? 95 : gH.day.gen)], ['Цього місяця', dur(g.demo ? 1180 : gH.month.gen)], ['Моточаси, ' + (g.last ? g.last.title.toLowerCase() : 'минулий місяць'), g.last ? nf(g.last.v) + ' год' : '—'], ['Моточаси, усього в обліку', g.all ? nf(g.all) + ' год' : '—'], ['Лічильник генератора', g.meter ? (g.meter.add >= 0.5 ? '≈ ' : '') + nf(g.meter.cur) + ' год' : '—']]).map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}<div class="cap" style="margin-top:6px">${g.meter ? 'Показання на панелі генератора: ' + nf(g.meter.v) + ' год (знято ' + dmH(g.meter.ts).slice(0, 5) + '), далі додаються моточаси за датчиками.' : 'Показання панелі генератора вносить адміністратор.'}</div></section>`;
   const e = y.en, t = y.tariff, gt = t ? ' · ≈ ' + nf(e.dg * t) + ' грн' : '';
   const rows = [['Сьогодні, генератор', nf(e.dg) + ' кВт' + gt], ['За місяць, генератор', nf(e.mg) + ' кВт' + (t ? ' · ≈ ' + nf(e.mg * t) + ' грн' : '')], ['За весь час, генератор', nf(e.ag) + ' кВт']];
   const mx2 = [['Тариф генератора', t ? f2(t) + ' грн/кВт' : '—']].concat(y.fuel ? [['Витрата палива', f1(y.fuel.lph) + ' л/мотогод'], ['Ціна літра', f2(y.fuel.price) + ' грн']] : []);
@@ -293,10 +293,16 @@ function openDlg() {
 }
 
 // ---------- рендер та події ----------
+const fuelBar = () => { const f = S.st && S.st.fuel; if (!f || !f.duty) return ''; const dn = f.demo && S.demoFuelDone, run = dn ? 0 : f.run, left = dn ? f.tank * 60 : f.left, need = dn ? false : f.need, dd = m => dur(Math.max(0, m));
+  if (!need) return `<div class="fchip">⛽ Генератор заправлено · до заправки ≈ ${dd(left)}${!f.demo && f.by && f.by !== 'admin' ? ' · кв. ' + esc(f.by) : ''}</div>`;
+  return `<div class="fbar"><div class="fb1"><span class="fbi">⛽</span><div><b>${f.crit ? 'Бак на межі — заправте генератор!' : 'Заправте генератор'}</b><div class="fbs">${f.has ? 'Відпрацював ' + dd(run) + ' після заправки · бака вистачить ≈ ' + dd(left) : 'Заправку ще не відмічено'}</div></div></div><button class="fbb" data-a="refuel">✅ Заправлено</button></div>`; };
+async function refuelDo() { const f = S.st && S.st.fuel; if (!f || !confirm('Відмітити, що генератор заправлено?')) return;
+  if (f.demo) { S.demoFuelDone = true; render(); return; }
+  try { const r = await fetch('/api/refuel', { method: 'POST' }); if (!r.ok) throw 0; await load(); } catch (_) { alert('Не вдалося відмітити. Спробуйте ще раз.'); } }
 function render() {
   document.body.dataset.mode = S.st && S.st.mode === 'gen' ? 'gen' : 'city';
   if (!S.auth) { $('app').innerHTML = loginScr(); $('nav').innerHTML = ''; return; }
-  $('app').innerHTML = ({ home, all, sys, stats, fin })[S.view]();
+  $('app').innerHTML = fuelBar() + ({ home, all, sys, stats, fin })[S.view]();
   $('nav').innerHTML = '<div>' + Object.keys(TN).map(k => `<button class="tab${k === S.view ? ' on' : ''}" data-a="tab" data-v="${k}"${k === S.view ? ' aria-current="page"' : ''}>${I(k, 22)}${TN[k]}</button>`).join('') + '</div>';
   tick(); if (dlg.open) openDlg();
 }
@@ -378,6 +384,7 @@ document.addEventListener('click', e => {
   if (a === 'ppall' || a === 'pplight') { for (const k of Object.keys(PS.kinds || {})) PS.prefs[k] = a === 'ppall' || k === 'mode'; pushPrefs(PS.prefs); } else if (a === 'fmore') { S.feedN = (S.feedN || 10) + 10; render(); } else if (a === 'pon') pushOn(); else if (a === 'poff') pushOff(); else if (a === 'ptest') pushTest(); else if (a === 'ptest10') pushTest(10); else if (a === 'ptestall') pushTest(10, true);
   else if (a === 'per') { S.per = v; if (S.view === 'stats') render(); }
   else if (a === 'cp') { S.cp = v; render(); }
+  else if (a === 'refuel') refuelDo();
   else if (a === 'src') { S.srcSel = v; S.srcMode = S.lastNm || 'city'; render(); }
   else if (a === 'dlg') openDlg();
   else if (a === 'x') dlg.close();
