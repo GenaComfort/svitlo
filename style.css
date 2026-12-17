@@ -146,3 +146,5 @@ ul.pb{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--bad)}
 .flow .fd{fill:var(--fc);animation-name:fdm;animation-timing-function:linear;animation-iteration-count:infinite}
 @keyframes fdm{0%{transform:translateX(0);opacity:0}12%{opacity:1}88%{opacity:1}100%{transform:translateX(52px);opacity:0}}
 @media (prefers-reduced-motion:reduce){.flow .fd{animation:none;opacity:.9}}
+
+.pfhd{color:var(--mu)}.pfhd span{font-size:13px;font-weight:500;color:var(--mu)}.pfhd svg{opacity:.7}.pfd .pft b{font-size:15px;font-weight:700}
