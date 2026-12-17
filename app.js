@@ -294,7 +294,7 @@ function openDlg() {
 
 // ---------- рендер та події ----------
 // блоки, яким потрібен датчик D103: без нього — розмитий вигляд і напис
-const nosW = (html, on, big) => on ? `<div class="nos"><div class="nosb" inert aria-hidden="true">${html}</div><div class="nosm"><span><b>Немає датчика</b><small>${big || 'Дані не зчитуються'}</small></span></div></div>` : html;
+const nosW = (html, on, big) => on ? `<div class="nos"><div class="nosb" inert aria-hidden="true">${html.replace(/class="c( |")/g,'data-nos="Немає датчика" class="c$1')}</div><div class="nosm"><span><b>Немає датчика</b><small>${big || 'Дані не зчитуються'}</small></span></div></div>` : html;
 const fuelBar = () => { const f = S.st && S.st.fuel; if (!f || !f.duty) return ''; const dn = f.demo && S.demoFuelDone, run = dn ? 0 : f.run, left = dn ? f.tank * 60 : f.left, need = dn ? false : f.need, dd = m => dur(Math.max(0, m));
   if (!need) return `<div class="fchip">⛽ Генератор заправлено · до заправки ≈ ${dd(left)}${!f.demo && f.by && f.by !== 'admin' ? ' · кв. ' + esc(f.by) : ''}</div>`;
   return `<div class="fbar"><div class="fb1"><span class="fbi">⛽</span><div><b>${f.crit ? 'Бак на межі — заправте генератор!' : 'Заправте генератор'}</b><div class="fbs">${f.has ? 'Відпрацював ' + dd(run) + ' після заправки · бака вистачить ≈ ' + dd(left) : 'Заправку ще не відмічено'}</div></div></div><button class="fbb" data-a="refuel">✅ Заправлено</button></div>`; };
