@@ -347,6 +347,9 @@ const chkTok = (t, k) => { if (!t) return null; const p = t.split('|'); if (p.le
 const cookies = req => { const o = {}; (req.headers.cookie || '').split(';').forEach(c => { const i = c.indexOf('='); if (i > 0) { try { o[c.slice(0, i).trim()] = decodeURIComponent(c.slice(i + 1).trim()); } catch (e) {} } }); return o; };
 const tries = new Map();
 const limited = ip => { const n = Date.now(), a = (tries.get(ip) || []).filter(t => n - t < 6e5); a.push(n); tries.set(ip, a); return a.length > 10; };
+const PK = (E.SECRET || ADMIN_PW) ? crypto.createHash('sha256').update('pin:' + (E.SECRET || ADMIN_PW)).digest() : null; // ключ для відновлюваної копії PIN (лише для показу в адмінці)
+const pinEnc = p => { if (!PK) return undefined; const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', PK, iv), ct = Buffer.concat([c.update(String(p), 'utf8'), c.final()]); return iv.toString('hex') + '.' + c.getAuthTag().toString('hex') + '.' + ct.toString('hex'); };
+const pinDec = r => { try { if (!PK || !r || !r.enc) return null; const [iv, tag, ct] = r.enc.split('.'), d = crypto.createDecipheriv('aes-256-gcm', PK, Buffer.from(iv, 'hex')); d.setAuthTag(Buffer.from(tag, 'hex')); return Buffer.concat([d.update(Buffer.from(ct, 'hex')), d.final()]).toString('utf8'); } catch (_) { return null; } };
 const pinHash = (p, s) => crypto.scryptSync(String(p), s, 32).toString('hex');
 
 // ---------- HTTP ----------
@@ -604,7 +607,8 @@ async function handle(req, res) {
     if (p === '/api/admin/owner-test' && M === 'POST') { const r = await pushTo(s => s.owner, { k: 'own', title: 'Світло Комфорт · власнику', body: 'Службові сповіщення працюють ✅', tag: 'own' }); return send(res, 200, { ok: true, sent: r.length, r }); }
     if (p === '/api/admin/pins' && M === 'POST') {
       const b = await json(req), out = {};
-      for (const a of Object.keys(db.apts).sort(cmpA)) if (b.only ? a === b.only : (b.reset || !db.pins[a])) { const pin = String(crypto.randomInt(100000, 1000000)), salt = crypto.randomBytes(8).toString('hex'); db.pins[a] = { salt, hash: pinHash(pin, salt) }; out[a] = pin; }
+      if (b.show) { const all = {}; for (const a of Object.keys(db.apts).sort(cmpA)) if (a !== DEMO_ID) all[a] = db.pins[a] ? pinDec(db.pins[a]) : undefined; return send(res, 200, { all }); }
+      for (const a of Object.keys(db.apts).sort(cmpA)) if (b.only ? a === b.only : (b.reset || !db.pins[a])) { const pin = String(crypto.randomInt(100000, 1000000)), salt = crypto.randomBytes(8).toString('hex'); db.pins[a] = { salt, hash: pinHash(pin, salt), enc: pinEnc(pin) }; out[a] = pin; }
       touch(); save(); return send(res, 200, { pins: out });
     }
   }

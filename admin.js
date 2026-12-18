@@ -53,8 +53,8 @@ ${info.schedLog && info.schedLog.length ? '<p class="cap" style="margin:0 0 4px"
 <textarea id="sch" placeholder="Сьогодні, 15.12&#10;🔴 00:00–01:30 · 1 год 30 хв&#10;..." aria-label="Текст графіка"></textarea><p id="m-sch" class="err"></p><div style="margin-top:10px"><button class="btn" id="schgo">Зберегти графік</button></div></section>
 
 <section class="c"><div class="ch">3. PIN-коди квартир</div>
-<p class="cap" style="margin:6px 0 10px">PIN потрібен жильцю, щоб бачити фінанси своєї квартири. Коди показуються тільки один раз: збережіть або роздрукуйте.</p>
-<div class="stack"><button class="btn" id="pinnew">Видати коди тим, у кого їх ще немає</button><button class="btn alt" id="pinall">Перегенерувати всі коди</button></div><p id="m-pin" class="err"></p><div id="pins"></div></section>
+<p class="cap" style="margin:6px 0 10px">PIN потрібен жильцю, щоб бачити фінанси своєї квартири. Коди можна переглянути в будь-який момент у списку нижче. Старі коди, видані раніше, відновити неможливо: їх треба перегенерувати.</p>
+<div class="stack"><button class="btn" id="pinnew">Видати коди тим, у кого їх ще немає</button><button class="btn alt" id="pinall">Перегенерувати всі коди</button></div><p id="m-pin" class="err"></p><div id="pins"></div><details id="pindet" style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;padding:8px 0">Показати PIN-коди квартир</summary><div id="pinlist"></div></details></section>
 
 <section class="c"><div class="ch">4. Редагувати дані місяця вручну</div>
 <p class="cap" style="margin:6px 0 10px">Відкрийте вже завантажений місяць, виправте числа й збережіть. «Споживання», «Всього» та «Залишок» рахуються самі: споживання = кінець − початок, всього = за місяць + інші, залишок = баланс − всього.</p>
@@ -98,10 +98,10 @@ ${m.tail.length ? '<p class="cap" style="margin:10px 0 4px">Останні по�
     if (reset && !confirm('Старі PIN-коди перестануть працювати. Продовжити?')) return;
     try {
       const r = await post('/api/admin/pins', { reset }), ks = Object.keys(r.pins);
-      $('pins').innerHTML = ks.length ? `<table class="t"><tr><th>Квартира</th><th>PIN</th></tr>${ks.map(k => `<tr><td>${esc(k)}</td><td><b>${esc(r.pins[k])}</b></td></tr>`).join('')}</table><p class="cap">Збережіть цей список зараз: повторно коди не показуються.</p><button class="btn alt" onclick="window.print()">Друк</button>` : '';
+      $('pins').innerHTML = ks.length ? `<table class="t"><tr><th>Квартира</th><th>PIN</th></tr>${ks.map(k => `<tr><td>${esc(k)}</td><td><b>${esc(r.pins[k])}</b></td></tr>`).join('')}</table>` : '';
       if (ks.length) $('pins').insertAdjacentHTML('beforeend', '<div class="stack noprint" style="margin-top:8px"><button class="btn" id="pprint">Друк</button><button class="btn alt" id="pcopy">Скопіювати списком</button></div>');
       if (ks.length) { $('pprint').onclick = () => { document.body.classList.add('pp'); window.print(); setTimeout(() => document.body.classList.remove('pp'), 800); }; $('pcopy').onclick = async () => { try { await navigator.clipboard.writeText(ks.map(k => k + '\t' + r.pins[k]).join('\n')); say('pin', 'Скопійовано'); } catch (_) { say('pin', 'Не вдалося скопіювати', 1); } }; }
-      if (!ks.length) say('pin', 'Нових кодів немає: усі квартири вже мають PIN');
+      if (!ks.length) say('pin', 'Нових кодів немає: усі квартири вже мають PIN'); if ($('pindet').open) pinShow();
     } catch (e) { say('pin', e.message, 1); }
   };
   $('edopen').onclick = openEd;
@@ -125,6 +125,9 @@ ${m.tail.length ? '<p class="cap" style="margin:10px 0 4px">Останні по�
     if (!confirm('Усі поточні дані буде замінено даними з файлу. Продовжити?')) return;
     try { const r = await api('/api/admin/restore', { method: 'POST', headers: { 'content-type': 'application/json' }, body: await f.text() }); await refresh(); say('rest', 'Відновлено: квартир ' + r.apts + ', місяців ' + r.months); } catch (e) { say('rest', e.message, 1); }
   };
+  const pinShow = async () => { try { const r = await post('/api/admin/pins', { show: true }), ks = Object.keys(r.all), miss = ks.filter(k => !r.all[k]).length;
+    $('pinlist').innerHTML = `<table class="t"><tr><th>Квартира</th><th>PIN</th></tr>${ks.map(k => `<tr><td>${esc(k)}</td><td>${r.all[k] ? '<b>' + esc(r.all[k]) + '</b>' : '<span class="cap">' + (r.all[k] === undefined ? 'не видано' : 'видано раніше, не відновити') + '</span>'}</td></tr>`).join('')}</table>${miss ? '<p class="cap">Для квартир без коду натисніть «Видати коди…» (нові) або «Перегенерувати» (змінить усі коди).</p>' : ''}<button class="btn alt" onclick="window.print()">Друк</button>`; } catch (e) { say('pin', e.message, 1); } };
+  $('pindet').addEventListener('toggle', () => { if ($('pindet').open) pinShow(); else $('pinlist').innerHTML = ''; });
   $('pinnew').onclick = pins(false); $('pinall').onclick = pins(true);
   if (pending) showPrev();
 }
