@@ -402,6 +402,29 @@ document.addEventListener('change', e => { if (e.target.id === 'apt' && e.target
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pin') pinGo();
   if (e.key === 'Enter' && e.target.id === 'lpin') loginGo(); });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+// потягнути шторку вниз (за смужку, шапку або коли прокручено до верху) — закрити
+(() => {
+  let y0 = null, dy = 0, t0 = 0, fromTop = false;
+  dlg.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return; const onHead = !!e.target.closest('.grab,.top');
+    if (!onHead && dlg.scrollTop > 0) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); fromTop = onHead; dlg.style.transition = 'none';
+  }, { passive: true });
+  dlg.addEventListener('touchmove', e => {
+    if (y0 == null) return; dy = e.touches[0].clientY - y0;
+    if (dy <= 0) { if (!fromTop) y0 = null; dlg.style.transform = ''; return; }
+    if (!fromTop && dlg.scrollTop > 0) { y0 = null; return; }
+    dlg.style.transform = `translateY(${dy}px)`; if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null) return; const fast = dy > 40 && Date.now() - t0 < 250; y0 = null;
+    dlg.style.transition = 'transform .22s ease';
+    if (dy > 110 || fast) { dlg.style.transform = 'translateY(100%)'; setTimeout(() => { dlg.close(); dlg.style.transform = ''; dlg.style.transition = ''; }, 200); }
+    else dlg.style.transform = '';
+  };
+  dlg.addEventListener('touchend', end); dlg.addEventListener('touchcancel', end);
+  dlg.addEventListener('click', e => { if (e.target.closest('.grab')) dlg.close(); });
+})();
 function route() { const h = location.hash.slice(1); S.view = TN[h] ? h : 'home'; if (S.view === 'fin') S.finS = 'idle'; S.srcSel = null; S.per = 'day'; render(); window.scrollTo(0, 0); }
 window.addEventListener('hashchange', route);
 // свайп вліво/вправо перемикає внутрішні таби сторінки (.seg)
