@@ -414,7 +414,7 @@ window.addEventListener('hashchange', route);
     if (!t0) return; const t = e.changedTouches[0], dx = t.clientX - t0.x, dy = t.clientY - t0.y, dt = Date.now() - t0.t; t0 = null;
     if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.8 || dt > 700) return;
     const bs = [...document.querySelectorAll('#app .seg')].find(g => g.querySelectorAll('button').length > 1); if (!bs) return;
-    const b = [...bs.querySelectorAll('button')], i = b.findIndex(x => x.classList.contains('on')), j = i + (dx < 0 ? 1 : -1);
+    const b = [...bs.querySelectorAll('button')], i = b.findIndex(x => x.classList.contains('on')), j = i + (dx < 0 ? -1 : 1);
     if (i < 0 || j < 0 || j >= b.length) return;
     b[j].click();
   }, { passive: true });
