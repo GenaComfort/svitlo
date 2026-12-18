@@ -400,8 +400,24 @@ document.addEventListener('change', e => { if (e.target.id === 'apt' && e.target
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pin') pinGo();
   if (e.key === 'Enter' && e.target.id === 'lpin') loginGo(); });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-function route() { const h = location.hash.slice(1); S.view = TN[h] ? h : 'home'; if (S.view === 'fin') S.finS = 'idle'; S.srcSel = null; S.per = 'day'; render(); window.scrollTo(0, 0); }
+function route() { const h = location.hash.slice(1); S.view = TN[h] ? h : 'home'; if (S.view === 'fin') S.finS = 'idle'; S.srcSel = null; S.per = 'day'; render(); window.scrollTo(0, 0); if (S.swipe) { const m = $('app'); if (m && m.animate) m.animate([{ transform: `translateX(${S.swipe === 'l' ? 28 : -28}px)`, opacity: .0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'ease-out' }); S.swipe = null; } }
 window.addEventListener('hashchange', route);
+// свайп вліво/вправо між вкладками
+(() => {
+  const ord = Object.keys(TN); let t0 = null;
+  const skip = el => el && el.closest && el.closest('input,select,textarea,svg,.seg,.sg,[data-noswipe],#dlg,dialog');
+  document.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1 || (dlg && dlg.open) || skip(e.target)) { t0 = null; return; }
+    const t = e.touches[0]; t0 = { x: t.clientX, y: t.clientY, t: Date.now() };
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (!t0) return; const t = e.changedTouches[0], dx = t.clientX - t0.x, dy = t.clientY - t0.y, dt = Date.now() - t0.t; t0 = null;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8 || dt > 700) return;
+    const i = ord.indexOf(S.view), j = i + (dx < 0 ? 1 : -1);
+    if (i < 0 || j < 0 || j >= ord.length) return;
+    S.swipe = dx < 0 ? 'l' : 'r'; location.hash = ord[j];
+  }, { passive: true });
+})();
 route(); load(); pushInit();
 setInterval(() => { if (S.apt === '0/0' ? Date.now() - lastLoad >= 4500 : Date.now() - lastLoad >= 14500) load(); }, 1000);
 
