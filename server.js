@@ -484,7 +484,7 @@ async function handle(req, res) {
     const me = chkTok(ck.apt, 'apt'); if (!me && !isAdm()) return send(res, 401, { error: 'login' });
     const b = await json(req);
     if (p === '/api/push/sub') { const s = b.sub || {}, k = s.keys || {}; if (!/^https:\/\//.test(s.endpoint || '') || !k.p256dh || !k.auth) return send(res, 400, { error: 'bad sub' });
-      db.subs[s.endpoint] = { ep: s.endpoint, p256dh: k.p256dh, auth: k.auth, apt: me || String(b.apt || ''), ts: Date.now() }; touch(); save(); return send(res, 200, { ok: true }); }
+      const old = db.subs[s.endpoint] || {}; db.subs[s.endpoint] = { ...old, ep: s.endpoint, p256dh: k.p256dh, auth: k.auth, apt: me || String(b.apt || ''), ts: Date.now() }; touch(); save(); return send(res, 200, { ok: true }); }
     if (p === '/api/push/prefs') { const s = db.subs[b.endpoint]; if (!s || (me && s.apt !== me)) return send(res, 404, { error: 'no sub' }); if (b.prefs && typeof b.prefs === 'object') { s.prefs = {}; for (const k of Object.keys(PUSH_KINDS)) s.prefs[k] = b.prefs[k] !== false; touch(); save(); } if (b.quiet && typeof b.quiet === 'object') { const hh = x => Math.min(23, Math.max(0, parseInt(x, 10) || 0)); s.quiet = { on: !!b.quiet.on, from: hh(b.quiet.from), to: hh(b.quiet.to) }; touch(); save(); } return send(res, 200, { quiet: s.quiet || { on: false, from: 23, to: 8 }, prefs: Object.fromEntries(Object.keys(PUSH_KINDS).map(k => [k, !s.prefs || s.prefs[k] !== false])), kinds: PUSH_KINDS }); }
     if (p === '/api/push/unsub') { delete db.subs[b.endpoint]; touch(); save(); return send(res, 200, { ok: true }); }
     if (p === '/api/push/test' && b.all) {

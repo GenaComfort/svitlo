@@ -354,6 +354,8 @@ const b64u2u8 = s => { const p = '='.repeat((4 - s.length % 4) % 4), r = atob((s
 async function pushInit() {
   if (!('serviceWorker' in navigator)) return;
   try { const reg = await navigator.serviceWorker.register('/sw.js'); if (pushOk()) PS.sub = await reg.pushManager.getSubscription(); } catch (_) {}
+  // самолікування: підписка є в браузері, а на сервері її могло не бути (стерта після помилки пуш-сервісу або інша квартира)
+  if (PS.sub && S.apt) { try { await fetch('/api/push/sub', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub: PS.sub.toJSON(), apt: S.apt }) }); } catch (_) {} }
   if (PS.sub) await pushPrefs(); else render();
 }
 function pushCard() {
