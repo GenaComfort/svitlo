@@ -44,6 +44,16 @@ function evalMode(now) {
   const noApt = c && !fc(c) && !Object.values(db.apts).some(A => A.last);
   return cityOk ? 'city' : genOn || aptOn || noApt ? 'gen' : (f(c) || f(g)) ? 'off' : 'unknown';
 }
+// режим (місто/генератор) у момент t за журналом подій; невідомий → останній відомий
+function modeAt(t) { let m = null; for (const e of db.events) { if (e.ts > t) break; if (e.mode === 'city' || e.mode === 'gen') m = e.mode; } return m || (db.lastReal && db.lastReal.m) || 'city'; }
+function hhAdd(A, t, k, v) { const hb = Math.floor(t / 36e5) * 36e5, H = A.hh = A.hh || []; let i = H.length - 1; while (i >= 0 && H[i][0] > hb) i--;
+  if (i >= 0 && H[i][0] === hb) H[i][k === 'g' ? 2 : 1] = +(H[i][k === 'g' ? 2 : 1] + v).toFixed(4); else H.splice(i + 1, 0, k === 'g' ? [hb, 0, +v.toFixed(4), 0] : [hb, +v.toFixed(4), 0, 0]); }
+function bookSpread(A, delta, t0, t1, sign = 1) { // рівномірно по часу [t0,t1], з поділом на години, доби й режими
+  const cuts = new Set([t0, t1]); for (let h = Math.ceil(t0 / 36e5) * 36e5; h < t1; h += 36e5) cuts.add(h); for (const e of db.events) if (e.ts > t0 && e.ts < t1) cuts.add(e.ts);
+  const xs = [...cuts].sort((a, b) => a - b);
+  for (let i = 0; i < xs.length - 1; i++) { const x = xs[i], y = xs[i + 1], v = sign * delta * (y - x) / (t1 - t0); if (!v) continue; const k = modeAt(x) === 'gen' ? 'g' : 'c', dk = dstr(x), mk = dk.slice(0, 7);
+    A[k] += v; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += v; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += v; hhAdd(A, x, k, v); if (A.sess && x < A.sess.since) A.sess.base += v; }
+  touch(); }
 function gapMove(items, toFrom) { // toFrom=true: кВт·год провалу в режим «до провалу»; false: у протилежний (переключення джерела)
   for (const [ik, amt] of Object.entries(items)) { const [a, dk, mk, k] = ik.split('|'), A = db.apts[a]; if (!A) continue; const k2 = k === 'g' ? 'c' : 'g', [x, y] = toFrom ? [k, k2] : [k2, k];
     A[x] -= amt; A[y] += amt; if (A.d[dk]) { A.d[dk][x] -= amt; A.d[dk][y] += amt; } if (A.m[mk]) { A.m[mk][x] -= amt; A.m[mk][y] += amt; } }
@@ -152,6 +162,7 @@ function ingest(it, now) {
     const tot = +it.total_kwh, prev = A.last;
     if (prev && ts - prev.ts > 30000) A.gap = { s: prev.ts, e: ts }; // провал зв'язку квартири (напр. роутер перезавантажився при перемиканні джерела)
     let delta = 0; if (prev && Number.isFinite(tot) && tot >= prev.t) delta = tot - prev.t;
+    if (prev && delta > 0 && ts - prev.ts > 120000) { bookSpread(A, delta, prev.ts, ts); delta = 0; } // датчик мовчав: розкладаємо накопичене по часу і режимах провалу
     const dk = dstr(ts), mk = dk.slice(0, 7), G = db.gapAcc; let k = db.mode === 'gen' ? 'g' : 'c';
     if (db.mode !== 'gen' && db.mode !== 'city' && G) { // провал зв'язку = джерело вже переключилося: був місто → пишемо генератору і навпаки (до GAP_INV_MIN хв)
       if (ts - G.since <= GAP_INV_MIN * 6e4) { k = G.from === 'city' ? 'g' : 'c'; if (delta > 0) { const ik = a + '|' + dk + '|' + mk + '|' + k; G.items[ik] = (G.items[ik] || 0) + delta; } }
@@ -494,6 +505,14 @@ async function pushOne(s, msg) {
 }
 db.feed = db.feed || []; db.afeed = db.afeed || {};
 // одноразова прив'язка датчиків (запит власника 19.12.2026): D101 1862274548 → місто, D103 1828738048 → кв. 2/34. Повторно не додається, якщо видалити в адмінці
+// разове виправлення (20.12.2026): після довгого мовчання датчика все накопичене записалось у «місто» в момент повернення зв'язку
+if (!db.fixSpread1) { const now = Date.now(), out = [];
+  for (const [a, A] of Object.entries(db.apts)) { const G = A.gap; if (!G || !A.last || G.e - G.s < 20 * 6e4 || now - G.e > 4 * 36e5) continue;
+    const hb = Math.floor(G.e / 36e5) * 36e5, H = (A.hh || []).find(x => x[0] === hb); if (!H) continue;
+    const after = Math.max(0, Math.min(now, hb + 36e5) - G.e) / 36e5 * (A.last.p || 0), D = Math.max(0, H[1] - after); if (D < 0.3) continue;
+    const dk = dstr(G.e), mk = dk.slice(0, 7); A.c -= D; A.d[dk].c -= D; A.m[mk].c -= D; H[1] = +(H[1] - D).toFixed(4);
+    bookSpread(A, D, G.s, G.e); out.push(a + ': ' + D.toFixed(2)); }
+  db.fixSpread1 = { ts: now, out }; dirty = true; }
 if (!db.seedDev1) { db.mqttDevs = db.mqttDevs || {}; const t = Date.now();
   if (!db.mqttDevs['1862274548']) db.mqttDevs['1862274548'] = { role: 'city', apt: '', ts: t };
   if (db.apts['2/34'] && !db.mqttDevs['1828738048']) db.mqttDevs['1828738048'] = { role: 'apt', apt: '2/34', ts: t };
