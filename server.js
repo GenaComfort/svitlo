@@ -688,7 +688,7 @@ function mqttFrame(id, P, ip, now) { // кадр датчика (усі топі
 if (E.MQTT_PORT && E.MQTT_PASS && +E.MQTT_PORT !== PORT) mqtt = require('./mqtt').start({ port: +E.MQTT_PORT, user: E.MQTT_USER || 'svitlo', pass: E.MQTT_PASS, onFrame: mqttFrame, log: console.log });
 const mqttInfo = () => ({ on: !!mqtt, port: E.MQTT_PORT ? +E.MQTT_PORT : null, user: E.MQTT_USER || 'svitlo', stats: mqtt ? mqtt.stats : null,
   devs: Object.entries(db.mqttDevs || {}).map(([id, d]) => ({ id, role: d.role, apt: d.apt || '', ts: (mqttSeen[id] || {}).ts || 0 })),
-  seen: Object.entries(mqttSeen).filter(([id]) => !(db.mqttDevs || {})[id]).map(([id, x]) => ({ id, ts: x.ts, ip: x.ip, keys: x.keys })), tail: mqtt ? mqtt.tail.slice(-20).reverse() : [] });
+  seen: Object.entries(mqttSeen).filter(([id]) => !(db.mqttDevs || {})[id]).map(([id, x]) => ({ id, ts: x.ts, ip: x.ip, keys: x.keys })), tail: mqtt ? mqtt.tail.slice(-20).reverse() : [], lastBy: mqtt ? Object.entries(mqtt.lastBy).map(([id, x]) => ({ id, ...x })) : [] });
 const server = http.createServer((req, res) => { handle(req, res).catch(e => { if (!res.headersSent) send(res, e.status || 500, { error: e.message || 'error' }); else res.end(); }); });
 
 

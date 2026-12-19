@@ -25,7 +25,7 @@ function putJson(P, obj, depth) { // «JSON»: усі дані одним пов
 
 exports.put = put;
 exports.start = function (o) {
-  const tail = [], pend = {}, fails = {}, stats = { conns: 0, msgs: 0, lastMsg: 0, clients: 0 };
+  const tail = [], lastBy = {}, pend = {}, fails = {}, stats = { conns: 0, msgs: 0, lastMsg: 0, clients: 0 };
   const socks = new Set();
   const log = o.log || (() => {});
   function flush(id) { const p = pend[id]; delete pend[id]; if (p && Object.keys(p.P).length) try { o.onFrame(id, p.P, p.ip, Date.now()); } catch (e) { log('mqtt frame: ' + e.message); } }
@@ -33,6 +33,7 @@ exports.start = function (o) {
     stats.msgs++; stats.lastMsg = Date.now();
     const s = payload.toString('utf8'), parts = topic.split(/[./]/), name = parts.pop(), id = (parts.pop() || '').trim();
     tail.push({ ts: stats.lastMsg, topic: topic.slice(0, 80), payload: s.slice(0, 400), ip: sock.ip }); if (tail.length > TAIL) tail.shift();
+    if (id && (name === 'JSON' || !lastBy[id] || lastBy[id].topic.endsWith('/JSON') === false)) lastBy[id] = { ts: stats.lastMsg, topic: topic.slice(0, 80), payload: s.slice(0, 600), ip: sock.ip };
     if (!/^\d{4,14}$/.test(id)) return;
     const p = pend[id] || (pend[id] = { P: {}, ip: sock.ip, t: setTimeout(() => flush(id), FLUSH_MS) });
     if (name === 'JSON') { try { putJson(p.P, JSON.parse(s)); } catch (e) { /* не JSON: ігноруємо */ } }
@@ -87,5 +88,5 @@ exports.start = function (o) {
   });
   srv.on('error', e => log('MQTT: ' + e.message));
   srv.listen(o.port, () => log('MQTT-приймач слухає порт ' + o.port));
-  return { stats, tail, close: () => srv.close() };
+  return { stats, tail, lastBy, close: () => srv.close() };
 };
