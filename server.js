@@ -506,6 +506,16 @@ async function pushOne(s, msg) {
 db.feed = db.feed || []; db.afeed = db.afeed || {};
 // одноразова прив'язка датчиків (запит власника 19.12.2026): D101 1862274548 → місто, D103 1828738048 → кв. 2/34. Повторно не додається, якщо видалити в адмінці
 // разове виправлення (20.12.2026): після довгого мовчання датчика все накопичене записалось у «місто» в момент повернення зв'язку
+// разове виправлення (20.12.2026): розірвані кадри MQTT додали зайве — записано більше, ніж показав лічильник датчика
+if (!db.fixSplit1) { const out = [], t0 = mid(Date.now()), yd = dstr(t0 - 864e5), td = dstr(Date.now());
+  for (const [a, A] of Object.entries(db.apts)) { if (!A.last || !Number.isFinite(A.last.t) || !A.last.t) continue;
+    let E = A.c + A.g - A.last.t; if (E < 1 || E > 80) continue; const E0 = E;
+    const take = (dk, k) => { if (E <= 0) return; const D = A.d[dk]; if (!D) return; const v = Math.min(E, Math.max(0, D[k])); if (!v) return; D[k] -= v; A[k] -= v; const M = A.m[dk.slice(0, 7)]; if (M) M[k] -= v;
+      let r = v; for (const H of (A.hh || []).filter(x => dstr(x[0]) === dk).sort((p, q) => q[k === 'g' ? 2 : 1] - p[k === 'g' ? 2 : 1])) { const j = k === 'g' ? 2 : 1, w = Math.min(r, H[j]); H[j] = +(H[j] - w).toFixed(4); r -= w; if (r <= 0) break; }
+      if (A.sess && A.sess.since < t0 + 864e5 && dk === td && k === 'c') { /* сесія міста порахує сама */ } E -= v; };
+    take(td, 'c'); take(yd, 'c'); take(yd, 'g'); take(td, 'g');
+    out.push({ a, E: +E0.toFixed(2), left: +E.toFixed(2) }); }
+  db.fixSplit1 = { ts: Date.now(), out }; dirty = true; }
 if (!db.fixSpread1) { const now = Date.now(), out = [];
   for (const [a, A] of Object.entries(db.apts)) { const G = A.gap; if (!G || !A.last || G.e - G.s < 20 * 6e4 || now - G.e > 4 * 36e5) continue;
     const hb = Math.floor(G.e / 36e5) * 36e5, H = (A.hh || []).find(x => x[0] === hb); if (!H) continue;
@@ -753,11 +763,15 @@ async function handle(req, res) {
 // ---------- MQTT-приймач (датчики smart-MAIC) ----------
 const mqttSeen = {}; let mqtt = null;
 const dense = a => { const r = a ? Array.from(a) : []; return r.length && r.every(Number.isFinite) ? r : []; };
+const mqttCache = {};
 function mqttFrame(id, P, ip, now) { // кадр датчика (усі топіки одного циклу) → звичайний /api/ingest
   mqttSeen[id] = { ts: now, ip, keys: Object.keys(P) };
   const d = (db.mqttDevs || {})[id]; if (!d) return;
-  const W = dense(P.W), V = dense(P.V), A = dense(P.A), PF = dense(P.PF).map(x => x > 1.5 ? x / 100 : x), sum = a => a.reduce((q, x) => q + x, 0); // smart-MAIC шле PF у відсотках (85 = 0,85)
-  const kwh = P.Wh && dense(P.Wh).length ? sum(dense(P.Wh)) / 1000 : P.KWh && dense(P.KWh).length ? sum(dense(P.KWh)) : undefined; // Wh точніший (KWh округлений до 0,1)
+  // кадр може прийти неповним (частина фаз у наступному кадрі, особливо після перепідключення) → тримаємо останні значення кожної фази
+  const C = mqttCache[id] = mqttCache[id] || {}, merge = (k, fresh) => { const o = C[k] = C[k] || {}; for (const [i, v] of Object.entries(P[k] || {})) if (Number.isFinite(+v)) o[i] = { v: +v, t: now }; return Object.keys(o).sort().map(i => o[i]).filter(x => !fresh || now - x.t < fresh).map(x => x.v); };
+  const W = merge('W', 15000), V = merge('V', 15000), A = merge('A', 15000), PF = merge('PF', 15000).map(x => x > 1.5 ? x / 100 : x), sum = a => a.reduce((q, x) => q + x, 0); // smart-MAIC шле PF у відсотках (85 = 0,85)
+  const nph = C.nph = Math.max(C.nph || 0, Object.keys(P.W || P.V || {}).length, Object.keys(P.Wh || {}).length);
+  const wh = merge('Wh'), kw = merge('KWh'), kwh = wh.length && wh.length >= nph ? sum(wh) / 1000 : kw.length && kw.length >= nph && !wh.length ? sum(kw) : undefined; // лічильник — лише коли відомі всі фази
   const it = { power_kw: sum(W) / 1000, voltage: V, current: A, ts: now };
   if (kwh !== undefined) it.total_kwh = kwh;
   if (d.role === 'city') ingest({ ...it, device: 'city' }, now);
@@ -766,7 +780,7 @@ function mqttFrame(id, P, ip, now) { // кадр датчика (усі топі
 if (E.MQTT_PORT && E.MQTT_PASS && +E.MQTT_PORT !== PORT) mqtt = require('./mqtt').start({ port: +E.MQTT_PORT, user: E.MQTT_USER || 'svitlo', pass: E.MQTT_PASS, onFrame: mqttFrame, log: console.log });
 const mqttInfo = () => ({ on: !!mqtt, port: E.MQTT_PORT ? +E.MQTT_PORT : null, user: E.MQTT_USER || 'svitlo', stats: mqtt ? mqtt.stats : null,
   devs: Object.entries(db.mqttDevs || {}).map(([id, d]) => ({ id, role: d.role, apt: d.apt || '', ts: (mqttSeen[id] || {}).ts || 0 })),
-  seen: Object.entries(mqttSeen).filter(([id]) => !(db.mqttDevs || {})[id]).map(([id, x]) => ({ id, ts: x.ts, ip: x.ip, keys: x.keys })), tail: mqtt ? mqtt.tail.slice(-20).reverse() : [], lastBy: mqtt ? Object.entries(mqtt.lastBy).map(([id, x]) => ({ id, ...x })) : [] });
+  fix: db.fixSplit1 || null, seen: Object.entries(mqttSeen).filter(([id]) => !(db.mqttDevs || {})[id]).map(([id, x]) => ({ id, ts: x.ts, ip: x.ip, keys: x.keys })), tail: mqtt ? mqtt.tail.slice(-20).reverse() : [], lastBy: mqtt ? Object.entries(mqtt.lastBy).map(([id, x]) => ({ id, ...x })) : [] });
 const server = http.createServer((req, res) => { handle(req, res).catch(e => { if (!res.headersSent) send(res, e.status || 500, { error: e.message || 'error' }); else res.end(); }); });
 
 
