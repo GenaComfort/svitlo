@@ -361,7 +361,7 @@ function finance(apt) {
   const ids = Object.keys(db.months).sort(), hist = [];
   let br = null;
   for (const k of ids) { const d = db.months[k], x = dm ? demoRowFor(d) : d.apts.find(z => z.a === apt); if (!x) continue;
-    hist.push({ id: k, title: d.title, b: x.b, bal: !!d.bal });
+    hist.push({ id: k, title: d.title, b: x.b, bal: !!d.bal, ...(d.bal ? {} : { t: x.t || 0, c: x.c || 0, m: x.m || 0, o: x.o || 0 }) });
     if (!d.bal) { const idle = x.m > 0 && x.f !== 'off' ? Math.min(x.m, d.idleApt || 0) : 0; br = { title: d.title, c: x.c, el: x.m - idle, idle, o: x.o, t: x.t }; } }
   const lastFull = ids.filter(k => !db.months[k].bal).pop(), lx = lastFull && (dm ? demoRowFor(db.months[lastFull]) : db.months[lastFull].apts.find(z => z.a === apt));
   if (lx && lx.r != null && id === lastFull) hist.push({ id: 'end', title: 'після розрахунку', b: lx.r, bal: false, end: true });
@@ -872,7 +872,7 @@ function demoStep() {
 }
 function demoRowFor(d) {
   if (d.bal) return { n: 0, a: DEMO_ID, f: '', s: 0, b: 9000, e: 0, c: 0, m: 0, o: 0, t: 0, r: 9000 };
-  const c = 410, m = Math.round(c * d.final + (d.idleApt || 0)), o = d.otherApt || 0, t = m + o;
+  const c = 300 + [...String(d.id || d.title || '')].reduce((q, ch) => (q * 31 + ch.charCodeAt(0)) % 997, 7) % 260, m = Math.round(c * d.final + (d.idleApt || 0)), o = d.otherApt || 0, t = m + o;
   return { n: 0, a: DEMO_ID, f: '', s: 0, b: 20000, e: c, c, m, o, t, r: 20000 - t };
 }
 function demoInit() {
