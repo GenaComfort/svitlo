@@ -49,6 +49,7 @@ function nxt() {
   const s = S.st, n = nowH(), td = s.sched.today, tm = s.sched.tomorrow;
   if (s.mode === 'city') {
     if (!td && !tm) return 'Графік відключень ще не завантажено';
+    if (td) { const c = td.segs.find(q => q[0] <= n && n < q[1]); if (c) return `За графіком вимкнення до <b>${t2(c[1] % 24)}</b> · світло поки є`; }
     if (td) { const x = td.segs.find(q => q[0] > n); if (x) return `Вимкнення о <b>${t2(x[0])}</b> · через <b>${du(x[0] - n)}</b>`; }
     if (tm && tm.segs.length) return `Вимкнення о <b>${t2(tm.segs[0][0])}</b> · через <b>${du(24 + tm.segs[0][0] - n)}</b>`;
     return 'Наступне вимкнення: графік на завтра ще не опубліковано';
