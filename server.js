@@ -686,8 +686,8 @@ const dense = a => { const r = a ? Array.from(a) : []; return r.length && r.ever
 function mqttFrame(id, P, ip, now) { // кадр датчика (усі топіки одного циклу) → звичайний /api/ingest
   mqttSeen[id] = { ts: now, ip, keys: Object.keys(P) };
   const d = (db.mqttDevs || {})[id]; if (!d) return;
-  const W = dense(P.W), V = dense(P.V), A = dense(P.A), PF = dense(P.PF), sum = a => a.reduce((q, x) => q + x, 0);
-  const kwh = P.KWh && dense(P.KWh).length ? sum(dense(P.KWh)) : P.Wh && dense(P.Wh).length ? sum(dense(P.Wh)) / 1000 : undefined;
+  const W = dense(P.W), V = dense(P.V), A = dense(P.A), PF = dense(P.PF).map(x => x > 1.5 ? x / 100 : x), sum = a => a.reduce((q, x) => q + x, 0); // smart-MAIC шле PF у відсотках (85 = 0,85)
+  const kwh = P.Wh && dense(P.Wh).length ? sum(dense(P.Wh)) / 1000 : P.KWh && dense(P.KWh).length ? sum(dense(P.KWh)) : undefined; // Wh точніший (KWh округлений до 0,1)
   const it = { power_kw: sum(W) / 1000, voltage: V, current: A, ts: now };
   if (kwh !== undefined) it.total_kwh = kwh;
   if (d.role === 'city') ingest({ ...it, device: 'city' }, now);
