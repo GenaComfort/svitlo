@@ -501,7 +501,7 @@ window.addEventListener('hashchange', route);
   }, { passive: true });
 })();
 route(); load(); pushInit();
-setInterval(() => { if (S.apt === '0/0' ? Date.now() - lastLoad >= 4500 : Date.now() - lastLoad >= 14500) load(); }, 1000);
+setInterval(() => { if (Date.now() - lastLoad >= (document.hidden ? 60000 : 4500)) load(); }, 1000); // дані з датчиків приходять раз на 5 с; у фоні — рідше
 
 document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.pk; if (!k || !PS.prefs) return; PS.prefs[k] = e.target.checked; pushPrefs(PS.prefs); });
 
