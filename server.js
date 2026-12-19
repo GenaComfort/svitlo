@@ -236,7 +236,7 @@ function state(aptQ) {
   const events = db.events.slice(-3).reverse().map(e => ({ ts: e.ts, mode: e.mode, text: e.mode === 'city' ? 'Повернулося міське світло' : e.mode === 'gen' ? 'Увімкнувся генератор' : 'Зникло міське світло' }));
   const A = isDemo ? db.demoApt : db.apts[aptQ]; let history = [], week = [];
   let mlog = monthsOf(A, mk, 6);
-  if (isDemo && mlog.length < 3) { mlog = []; let e = A.gen0 + A.g - ((A.m[mk] || { g: 0 }).g), k = mk; for (const g of [212, 168, 141]) { k = prevMk(k); mlog.push({ mk: k, g, c: 0, gs: +(e - g).toFixed(1), ge: +e.toFixed(1), demo: true }); e -= g; } }
+  if (isDemo) { mlog = []; let e = A.gen0 + A.g - ((A.m[mk] || { g: 0 }).g), k = mk; for (const g of [212, 168, 141, 96, 74, 118]) { k = prevMk(k); mlog.push({ mk: k, g, c: 0, gs: +(e - g).toFixed(1), ge: +e.toFixed(1), demo: true }); e -= g; } }
   if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
   const srcSum = k => { let w = 0; for (let i = 0; i < 7; i++) w += (A.d[dstr(now - i * 864e5)] || { [k]: 0 })[k]; return { d: (A.d[td] || { [k]: 0 })[k], y: (A.d[yd] || { [k]: 0 })[k], w, m: (A.m[mk] || { [k]: 0 })[k], pm: (A.m[dstr(now - +o.day * 864e5).slice(0, 7)] || { [k]: 0 })[k] }; };
