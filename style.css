@@ -167,3 +167,6 @@ a.c:active,button:active{transition:transform .08s}a.c:active{transform:scale(.9
 
 .sheet .grab{touch-action:none;cursor:grab;position:relative}.sheet .grab::before{content:'';position:absolute;left:-30px;right:-30px;top:-14px;bottom:-14px}
 .mlh{display:flex;align-items:center;gap:8px;margin:14px 0 2px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;font-weight:700;color:var(--mu)}.rd.ml strong{font-size:15px}
+.mld{border-top:1px solid var(--line)}.mld summary{list-style:none;display:flex;align-items:center;gap:8px;padding:11px 0 4px;font-size:14px;font-weight:700;cursor:pointer}.mld summary::-webkit-details-marker{display:none}
+.mld summary::after{content:'';margin-left:auto;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .2s;opacity:.6}.mld[open] summary::after{transform:rotate(-135deg)}
+.mld summary .cap{font-weight:600}
