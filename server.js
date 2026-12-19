@@ -236,7 +236,7 @@ function state(aptQ) {
   const events = db.events.slice(-3).reverse().map(e => ({ ts: e.ts, mode: e.mode, text: e.mode === 'city' ? 'Повернулося міське світло' : e.mode === 'gen' ? 'Увімкнувся генератор' : 'Зникло міське світло' }));
   const A = isDemo ? db.demoApt : db.apts[aptQ]; let history = [], week = [];
   let mlog = monthsOf(A, mk, 999);
-  if (isDemo) { mlog = []; let e = A.gen0 + A.g - ((A.m[mk] || { g: 0 }).g), k = mk; for (const g of [212, 168, 141, 96, 74, 118]) { k = prevMk(k); mlog.push({ mk: k, g, c: 0, gs: +(e - g).toFixed(1), ge: +e.toFixed(1), demo: true }); e -= g; } }
+  if (isDemo) { mlog = []; let e = A.gen0 + A.g - ((A.m[mk] || { g: 0 }).g), k = mk; for (const g of [212, 168, 141, 96, 74, 118, 131, 88, 102, 187, 236, 248, 205, 159, 126, 83, 61, 97, 112, 79, 94, 171, 219, 231]) { k = prevMk(k); mlog.push({ mk: k, g, c: 0, gs: +(e - g).toFixed(1), ge: +e.toFixed(1), demo: true }); e -= g; } }
   if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
   const srcSum = k => { let w = 0; for (let i = 0; i < 7; i++) w += (A.d[dstr(now - i * 864e5)] || { [k]: 0 })[k]; return { d: (A.d[td] || { [k]: 0 })[k], y: (A.d[yd] || { [k]: 0 })[k], w, m: (A.m[mk] || { [k]: 0 })[k], pm: (A.m[dstr(now - +o.day * 864e5).slice(0, 7)] || { [k]: 0 })[k] }; };
@@ -764,7 +764,7 @@ function demoIntegrate(A, from, to, now) {
   A.last.ts = to;
 }
 function demoSeed(now) {
-  const A = { city0: 5230, gen0: 1100, c: 0, g: 0, d: {}, m: {}, last: { ts: now, t: 6330, p: 0 } };
+  const A = { city0: 5230, gen0: 4100, c: 0, g: 0, d: {}, m: {}, last: { ts: now, t: 6330, p: 0 } };
   for (let i = 45; i >= 1; i--) { const k = dstr(now - i * 864e5), tot = 11 + 3 * (0.5 + 0.5 * Math.sin(i * 1.7)), g = tot * (0.18 + 0.12 * (0.5 + 0.5 * Math.sin(i * 2.9 + 1))), mk = k.slice(0, 7);
     A.d[k] = { c: tot - g, g }; (A.m[mk] = A.m[mk] || { c: 0, g: 0 }); A.m[mk].c += tot - g; A.m[mk].g += g; A.c += tot - g; A.g += g; A.last.t += tot; }
   db.demoApt = A; A.last.ts = mid(now); demoIntegrate(A, mid(now), now, now); touch();
