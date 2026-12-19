@@ -67,6 +67,12 @@ function setMode(m, now) {
   const n0 = now; // справжній час виклику (now нижче може зсуватися для початку генератора)
   if ((m === 'unknown' || m === 'off') && (db.mode === 'city' || db.mode === 'gen') && !db.gapAcc) db.gapAcc = { from: db.mode, since: now, items: {} }; // початок провалу зв'язку
   // зв'язок з роутером зникає на ~1,5 хв після відключення міста: початок генератора ставимо за останнім пакетом датчика міста
+  // повернення міста: D101 підключається ~3 хв, але квартирні датчики замовкли одночасно в момент перемикання — беремо цей час
+  if (m === 'city' && db.mode !== 'city' && db.lastReal && db.lastReal.m === 'gen') { const from = db.lastReal.since, xs = [];
+    for (const A of Object.values(db.apts)) { const L = A.last; if (!L) continue;
+      if (now - L.ts > 30000 && L.ts > from && now - L.ts < 15 * 6e4) xs.push(L.ts); // ще мовчить
+      else if (A.gap && A.gap.s > from && now - A.gap.e < 15 * 6e4 && now - A.gap.s < 15 * 6e4) xs.push(A.gap.s); } // уже повернувся після провалу
+    if (xs.length) { xs.sort((a, b) => a - b); const t = xs[Math.floor(xs.length / 2)] + 2500; if (t < now && t > from) now = t; } }
   const cd = db.dev.city; if (m === 'gen' && db.mode !== 'gen' && cd && now - cd.ts >= CITY_STALE && cd.ts > (db.modeSince || 0) - 36e5) now = Math.min(now, cd.ts + 5000);
   const last = db.periods[db.periods.length - 1];
   if (last && last.src === 'city' && last.e != null && last.e > now) last.e = now;
@@ -102,6 +108,7 @@ function ingest(it, now) {
     const a = dev.slice(4).trim(); if (!a || a === DEMO_ID) return;
     const A = db.apts[a] || (db.apts[a] = { city0: 0, gen0: 0, c: 0, g: 0, d: {}, m: {} });
     const tot = +it.total_kwh, prev = A.last;
+    if (prev && ts - prev.ts > 30000) A.gap = { s: prev.ts, e: ts }; // провал зв'язку квартири (напр. роутер перезавантажився при перемиканні джерела)
     let delta = 0; if (prev && Number.isFinite(tot) && tot >= prev.t) delta = tot - prev.t;
     const dk = dstr(ts), mk = dk.slice(0, 7), G = db.gapAcc; let k = db.mode === 'gen' ? 'g' : 'c';
     if (db.mode !== 'gen' && db.mode !== 'city' && G) { // провал зв'язку = джерело вже переключилося: був місто → пишемо генератору і навпаки (до GAP_INV_MIN хв)
