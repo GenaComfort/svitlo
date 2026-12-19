@@ -300,6 +300,13 @@ const mkD = mk => { const [y, m] = mk.split('-').map(Number); return '1.' + Stri
 const mkN = mk => { const [y, m] = mk.split('-').map(Number); return m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0'); };
 const mlogH = L => { if (!L || !L.length) return ''; const row = x => { const [y, m] = x.mk.split('-').map(Number); return `<div class="rd ml"><div><b>${MNU[m - 1]}${y !== new Date().getFullYear() ? ' ' + y : ''}</b><div class="cap">${mkD(x.mk)}: ${nf(x.gs)} кВт → ${mkD(mkN(x.mk))}: ${nf(x.ge)} кВт</div></div><strong>${nf(x.g)} <u>кВт</u></strong></div>`; };
   return `<div class="mlh">Історія по місяцях · генератор${L[0].demo ? ' <i class="dm">демо</i>' : ''}</div>${row(L[0])}${L.length > 1 ? `<details class="mld"${S.mlOpen ? ' open' : ''} ontoggle="S.mlOpen=this.open"><summary>Попередні місяці <span class="cap">${L.length - 1}</span></summary>${L.slice(1).map(row).join('')}</details>` : ''}`; };
+const agoT = ts => { const m = Math.max(1, Math.round((Date.now() - ts) / 60000)); return m < 60 ? m + ' хв' : m < 1440 ? Math.floor(m / 60) + ' год ' + (m % 60 ? m % 60 + ' хв' : '') : Math.floor(m / 1440) + ' дн'; };
+const hmT = ts => new Date(ts).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' });
+const linkBar = () => { const s = S.st; let t = '', d = '';
+  if (S.err && S.at) { t = 'Немає з’єднання з сервером'; d = `Перевірте інтернет на телефоні. Показано дані на ${hmT(S.at)}.`; }
+  else if (s && s.link && s.link.house) { t = 'Немає зв’язку з датчиками будинку'; d = `Дані не оновлюються ${agoT(s.link.since)} (з ${hmT(s.link.since)}). Ймовірно, у будинку немає інтернету. Спожите за цей час дорахується після відновлення.`; }
+  else if (s && s.link && s.link.own) { t = 'Датчик квартири не на зв’язку'; d = `Дані не оновлюються ${agoT(s.link.since)} (з ${hmT(s.link.since)}). Можливо, немає Wi-Fi або живлення датчика. Спожите за цей час дорахується після відновлення.`; }
+  return t ? `<div class="lbar" role="status"><b>${t}</b><span>${d}</span></div>` : ''; };
 const fuelBar = () => { const f = S.st && S.st.fuel; if (!f || !f.duty) return ''; const dn = f.demo && S.demoFuelDone, run = dn ? 0 : f.run, left = dn ? f.tank * 60 : f.left, need = dn ? false : f.need, dd = m => dur(Math.max(0, m));
   if (!need) return `<div class="fchip">⛽ Генератор заправлено · до заправки ≈ ${dd(left)}${!f.demo && f.by && f.by !== 'admin' ? ' · кв. ' + esc(f.by) : ''}</div>`;
   return `<div class="fbar"><div class="fb1"><span class="fbi">⛽</span><div><b>${f.crit ? 'Бак на межі — заправте генератор!' : 'Заправте генератор'}</b><div class="fbs">${f.has ? 'Відпрацював ' + dd(run) + ' після заправки · бака вистачить ≈ ' + dd(left) : 'Заправку ще не відмічено'}</div></div></div><button class="fbb" data-a="refuel">✅ Заправлено</button></div>`; };
@@ -309,7 +316,7 @@ async function refuelDo() { const f = S.st && S.st.fuel; if (!f || !confirm('В�
 function render() {
   document.body.dataset.mode = S.st && S.st.mode === 'gen' ? 'gen' : 'city';
   if (!S.auth) { $('app').innerHTML = loginScr(); $('nav').innerHTML = ''; return; }
-  $('app').innerHTML = fuelBar() + ({ home, all, sys, stats, fin })[S.view]();
+  $('app').innerHTML = linkBar() + fuelBar() + ({ home, all, sys, stats, fin })[S.view]();
   $('nav').innerHTML = '<div>' + Object.keys(TN).map(k => `<button class="tab${k === S.view ? ' on' : ''}" data-a="tab" data-v="${k}"${k === S.view ? ' aria-current="page"' : ''}>${I(k, 22)}${TN[k]}</button>`).join('') + '</div>';
   tick(); if (dlg.open) openDlg();
 }

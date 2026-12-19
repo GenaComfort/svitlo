@@ -170,3 +170,4 @@ a.c:active,button:active{transition:transform .08s}a.c:active{transform:scale(.9
 .mld{border-top:1px solid var(--line)}.mld summary{list-style:none;display:flex;align-items:center;gap:8px;padding:11px 0 4px;font-size:14px;font-weight:700;cursor:pointer}.mld summary::-webkit-details-marker{display:none}
 .mld summary::after{content:'';margin-left:auto;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .2s;opacity:.6}.mld[open] summary::after{transform:rotate(-135deg)}
 .mld summary .cap{font-weight:600}
+.lbar{display:flex;flex-direction:column;gap:3px;border-radius:16px;padding:11px 14px;margin:0 0 12px;background:color-mix(in srgb,#E0A400 16%,var(--card));border:1px solid color-mix(in srgb,#E0A400 45%,transparent);font-size:13px;line-height:1.35}.lbar b{font-size:14px}.lbar span{color:var(--mu)}
