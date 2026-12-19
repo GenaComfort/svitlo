@@ -501,11 +501,11 @@ window.addEventListener('hashchange', route);
   }, { passive: true });
 })();
 route(); load(); pushInit();
-setInterval(() => { if (Date.now() - lastLoad >= (document.hidden ? 60000 : 4500)) load(); }, 1000); // дані з датчиків приходять раз на 5 с; у фоні — рідше
+setInterval(() => { if (Date.now() - lastLoad >= (document.hidden ? 300000 : 4500)) load(); }, 1000); // дані з датчиків приходять раз на 5 с; згорнуто — раз на 5 хв
 
 document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.pk; if (!k || !PS.prefs) return; PS.prefs[k] = e.target.checked; pushPrefs(PS.prefs); });
 
 // червоний бейдж на іконці: скидається, коли застосунок відкрито
 const clearBadge = () => { try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (_) {} try { if (window.caches) caches.open('badge').then(ch => ch.put('/__badge', new Response('0'))).catch(() => {}); } catch (_) {} };
-clearBadge(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') clearBadge(); }); window.addEventListener('focus', clearBadge);
+clearBadge(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { clearBadge(); if (Date.now() - lastLoad > 3000) load(); } }); window.addEventListener('focus', clearBadge);
 document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.pq; if (!k || !PS.quiet) return; PS.quiet[k] = k === 'on' ? e.target.checked : +e.target.value; pushPrefs(undefined, PS.quiet); });
