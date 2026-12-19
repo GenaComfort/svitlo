@@ -41,6 +41,11 @@ ${info.ingestKey ? '' : '<p class="err">Не задано INGEST_KEY: датчи
 
 <section class="c"><div class="ch">Зведення по будинку</div><div id="sumbox"><p class="cap">Завантаження…</p></div></section>
 
+<section class="c" id="fmsec"><div class="ch">Режим вручну (аварійно)</div><p class="cap" style="margin:6px 0 8px">Зазвичай режим визначається автоматично за датчиком D101. Якщо датчик збоїть, тимчасово встановіть режим вручну: він сам повернеться в «Авто» після вибраного часу. Від режиму залежить, куди записуються кВт (місто чи генератор).</p>
+<div id="fmst" class="cap" style="margin-bottom:8px">…</div>
+<div class="two"><label class="sel"><span class="cap">Тривалість</span><select id="fmmin"><option value="15">15 хв</option><option value="30" selected>30 хв</option><option value="60">1 год</option><option value="120">2 год</option></select></label></div>
+<div class="two" style="margin-top:8px"><button class="btn alt" id="fmcity">🟢 Місто</button><button class="btn alt" id="fmgen">🟡 Генератор</button></div><button class="btn" id="fmauto" style="margin-top:8px;width:100%">Авто (за датчиками)</button><p id="m-fm" class="err"></p></section>
+
 <section class="c"><div class="ch">1. Розрахунок за місяць (PDF)</div>
 <p class="cap" style="margin:6px 0 10px">Завантажте PDF у тому ж форматі, що й «Расчёт за ноябрь 2026». Спочатку ви побачите, що розпізнано, і підтвердите запис.</p>
 <input id="pdf" type="file" accept="application/pdf" aria-label="PDF розрахунку"><p id="m-pdf" class="err"></p><div id="prev"></div></section>
@@ -123,6 +128,11 @@ ${m.tail.length ? '<p class="cap" style="margin:10px 0 4px">Останні по�
     const cp = $('mlcp'); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText('Кв.\tНа початок\tНа кінець\tГенератор, кВт\n' + txt); cp.textContent = 'Скопійовано'; } catch (_) { cp.textContent = 'Не вдалося'; } };
   } catch (e) { $('mlbox').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; } };
   $('mlsel').onchange = () => mlLoad($('mlsel').value); mlLoad();
+  const NMM = { city: 'місто', gen: 'генератор', off: 'немає світла', unknown: 'невідомо' }, hmA = t => new Date(t).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' });
+  const fmShow = r => { $('fmst').innerHTML = r.forced ? `<span style="display:inline-block;background:#C42F27;color:#fff;border-radius:10px;padding:6px 10px;font-weight:700">Ручний режим: ${NMM[r.forced.m]} до ${hmA(r.forced.until)}</span> <span class="cap">за датчиками було б: ${NMM[r.auto] || '—'}</span>` : `Зараз: <b>${NMM[r.mode] || r.mode}</b> (автоматично)`; };
+  const fmLoad = async () => { try { const r = await api('/api/admin/mode'); fmShow(r); } catch (e) { say('fm', e.message, 1); } };
+  const fmSet = m => async () => { if (m !== 'auto' && !confirm(`Встановити режим «${NMM[m]}» вручну на ${$('fmmin').selectedOptions[0].text}? Від цього залежить облік кВт.`)) return; try { await post('/api/admin/mode', { m, min: +$('fmmin').value }); fmLoad(); } catch (e) { say('fm', e.message, 1); } };
+  $('fmcity').onclick = fmSet('city'); $('fmgen').onclick = fmSet('gen'); $('fmauto').onclick = fmSet('auto'); fmLoad(); setInterval(fmLoad, 30000);
   $('mqgo').onclick = async () => { try { await post('/api/admin/mqtt-dev', { id: $('mqid').value, role: $('mqrole').value, apt: $('mqapt').value }); await refresh(); say('mq', 'Додано'); } catch (e) { say('mq', e.message, 1); } };
   document.querySelectorAll('[data-mq-del]').forEach(b => b.onclick = async () => { if (!confirm('Видалити пристрій ' + b.dataset.mqDel + '?')) return; await post('/api/admin/mqtt-dev', { id: b.dataset.mqDel, del: true }); await refresh(); });
   document.querySelectorAll('[data-mq-fill]').forEach(b => b.onclick = () => { $('mqid').value = b.dataset.mqFill; $('mqapt').focus(); });

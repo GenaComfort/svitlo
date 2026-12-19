@@ -53,6 +53,11 @@ function curOutage(now) {
   const inn = m.find(z => z[0] <= h0 && h0 < z[1]) || m.filter(z => z[0] > h0 && z[0] - h0 <= 1).sort((a, b) => a[0] - b[0])[0] || m.filter(z => z[1] <= h0 && h0 - z[1] <= 1).sort((a, b) => b[1] - a[1])[0];
   if (!inn) return null; const f = x => { const t = Math.round(((x % 24) + 24) % 24 * 60) % 1440; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }; return f(inn[0]) + '–' + f(inn[1]);
 }
+// ручний режим з адмінки (аварійний): діє обмежений час, потім знову авто за датчиками
+const forced = now => db.forceMode && now < db.forceMode.until ? db.forceMode : null;
+function effMode(now) { const f = forced(now); if (f) return f.m;
+  if (db.forceMode) { addFeed('Режим знову автоматичний', 'Ручний режим завершився, режим визначається за датчиками.'); db.forceMode = null; touch(); }
+  return evalMode(now); }
 function setMode(m, now) {
   if (m === db.mode) return;
   const n0 = now; // справжній час виклику (now нижче може зсуватися для початку генератора)
@@ -106,7 +111,7 @@ function ingest(it, now) {
     { const hb = Math.floor(ts / 36e5) * 36e5, H = A.hh = A.hh || []; let L = H[H.length - 1]; if (!L || L[0] !== hb) { L = [hb, 0, 0, 0]; H.push(L); if (H.length > 1440) H.splice(0, H.length - 1440); }
       L[k === 'g' ? 2 : 1] = +(L[k === 'g' ? 2 : 1] + delta).toFixed(4); L[3] = Math.max(L[3], +(+it.power_kw || 0).toFixed(2)); } // по годинах: [початок, місто, генератор, пік] за 60 днів
   } else return;
-  db.lastIngest = now; touch(); setMode(evalMode(now), now);
+  db.lastIngest = now; touch(); setMode(effMode(now), now);
   if (av) vwatchApt(av[0], av[1], av[2]); // режим вже оновлено: джерело запису журналу = поточний режим
 }
 
@@ -272,7 +277,7 @@ function state(aptQ) {
     cmpD = A ? { ...cmp3(), c: cmp3('c'), g: cmp3('g'), wd: WD[new Date(mid(now) - 12 * 36e5).getUTCDay()] } : null;
   // Немає даних від датчиків: орієнтовно визначаємо джерело за графіком відключень
   let mode = db.mode, since = db.modeSince, est = false;
-  if (mode === 'unknown' && db.sched.days[td] && db.sched.days[td].length >= 0) {
+  if (!forced(now) && mode === 'unknown' && db.sched.days[td] && db.sched.days[td].length >= 0) {
     const segs = db.sched.days[td], h = hnow(now), m0 = mid(now), ys = db.sched.days[yd], yl = ys && ys[ys.length - 1], cur = segs.find(q => q[0] <= h && h < q[1]);
     est = true;
     if (cur) { mode = 'gen'; since = m0 + cur[0] * 3600e3; if (cur[0] === 0 && yl && yl[1] >= 24) since = m0 - (24 - yl[0]) * 3600e3; }
@@ -285,7 +290,8 @@ function state(aptQ) {
   const link = (() => { if (isDemo) return null; const all = [db.dev.city, ...Object.values(db.apts).map(x => x.last)].filter(x => x && x.ts), seen = Object.values(db.apts).some(x => x.last);
     if (seen && all.length && all.every(x => now - x.ts >= STALE)) return { house: true, since: Math.max(...all.map(x => x.ts)) };
     if (A && A.last && now - A.last.ts >= STALE) return { own: true, since: A.last.ts }; return null; })();
-  return { hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  const fm = forced(now);
+  return { forced: fm ? { m: fm.m, until: fm.until } : null, hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -585,6 +591,15 @@ async function handle(req, res) {
       const rows = Object.keys(db.apts).sort(cmpA).map(a => { const A = db.apts[a], r = monthsOf(A, cur, 999).find(x => x.mk === mk); return r ? { a, ...r } : { a, none: true }; });
       return send(res, 200, { months, mk, cur, rows });
     }
+    if (p === '/api/admin/mode' && M === 'POST') {
+      const b = await json(req, 1e4), now = Date.now();
+      if (b.m === 'auto') { if (db.forceMode) { db.forceMode = null; addFeed('Режим знову автоматичний', 'Ручний режим вимкнено, режим визначається за датчиками.'); } }
+      else if (b.m === 'city' || b.m === 'gen') { const min = Math.max(5, Math.min(180, Math.round(+b.min || 60))); db.forceMode = { m: b.m, until: now + min * 6e4, ts: now }; addFeed('Режим встановлено вручну', (b.m === 'gen' ? 'Генератор' : 'Місто') + ' на ' + min + ' хв (аварійне перемикання).'); }
+      else return send(res, 400, { error: 'Невідомий режим' });
+      touch(); setMode(effMode(now), now); save();
+      return send(res, 200, { ok: true, mode: db.mode, forced: forced(now) });
+    }
+    if (p === '/api/admin/mode') return send(res, 200, { mode: db.mode, auto: evalMode(Date.now()), forced: forced(Date.now()) });
     if (p === '/api/admin/refuel' && M === 'POST') {
       const d = await json(req, 1e4), now = Date.now();
       if (d.cfg) { const tank = Math.round(+d.cfg.tank * 10) / 10, warn = Math.round(+d.cfg.warn * 10) / 10; if (!(tank >= 1 && tank <= 100) || !(warn >= 0.5 && warn <= tank)) return send(res, 400, { error: 'Попередження має бути не більше, ніж запас бака' }); const apts = String(d.cfg.apts || '').split(/[,;\s]+/).map(x => x.trim()).filter(Boolean).slice(0, 60); db.refuelCfg = { tank, warn, apts }; if (db.refuel) { const f = fuelOut(now); db.refuel.w = f.run >= warn * 60 ? 1 : 0; db.refuel.c = f.run >= tank * 60 ? 1 : 0; } touch(); return send(res, 200, { ok: true, fuel: fuelOut(now) }); }
@@ -805,7 +820,7 @@ function demoInit() {
 
 // ---------- фонові задачі ----------
 function tick() {
-  const now = Date.now(); setMode(evalMode(now), now); pushSoon(now); pushBalance(now); pushOwner(now); pushFuel(now);
+  const now = Date.now(); setMode(effMode(now), now); pushSoon(now); pushBalance(now); pushOwner(now); pushFuel(now);
   { const src0 = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, ag = (db.mode === 'gen' || db.mode === 'city') ? aggHouse(now) : null, src = ag ? { ts: now, p: ag.p } : (src0 && now - src0.ts < STALE ? src0 : null), last = db.hist[db.hist.length - 1];
     if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); if (db.mode === 'gen') { const L2 = db.histG[db.histG.length - 1]; if (L2 && L2.t === hb) { L2.p = +((L2.p * L2.n + pv) / (L2.n + 1)).toFixed(2); L2.n++; } else db.histG.push({ t: hb, p: pv, n: 1 }); if (db.histG.length > 840) db.histG.shift(); } } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }
