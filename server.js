@@ -239,10 +239,10 @@ function state(aptQ) {
   const A = isDemo ? db.demoApt : db.apts[aptQ]; let history = [], week = [];
   let mlog = monthsOf(A, mk, 999);
   // споживання квартири по годинах: сьогодні й учора
-  const hrs = (() => { if (!A) return null; const days = [dstr(now - 864e5), td], out = { [days[0]]: Array(24).fill(null), [days[1]]: Array(24).fill(null) }, cur = Math.floor(hnow(now));
-    if (isDemo) { const prof = [.32,.28,.26,.25,.27,.35,.62,.95,.88,.7,.62,.66,.78,.7,.64,.69,.85,1.2,1.55,1.68,1.5,1.18,.82,.5];
-      days.forEach((d, di) => { const out8 = di === 0 ? [8, 16] : [6, 10], out2 = di === 0 ? [20, 22] : [17, 21];
-        for (let h = 0; h < 24; h++) { if (di === 1 && h > cur) break; const w = prof[h] * (0.88 + 0.24 * Math.abs(Math.sin(h * 7.3 + di * 3))), gen = (h >= out8[0] && h < out8[1]) || (h >= out2[0] && h < out2[1]), v = +(di === 1 && h === cur ? w * (hnow(now) - cur) : w).toFixed(2);
+  const hrs = (() => { if (!A) return null; const days = [6, 5, 4, 3, 2, 1, 0].map(k => dstr(now - k * 864e5)), out = {}, cur = Math.floor(hnow(now)); days.forEach(d => out[d] = Array(24).fill(null));
+    if (isDemo) { const prof = [.32,.28,.26,.25,.27,.35,.62,.95,.88,.7,.62,.66,.78,.7,.64,.69,.85,1.2,1.55,1.68,1.5,1.18,.82,.5], OUT = [[[2, 6], [13, 17]], [[9, 13], [19, 22]], [[0, 4], [11, 15]], [[6, 10], [16, 20]], [[3, 7], [14, 18]], [[8, 16], [20, 22]], [[6, 10]]];
+      days.forEach((d, di) => { const last = di === 6;
+        for (let h = 0; h < 24; h++) { if (last && h > cur) break; const w = prof[h] * (0.82 + 0.34 * Math.abs(Math.sin(h * 7.3 + di * 3.1))) * (di === 5 || di === 6 ? 1 : 0.9 + 0.2 * Math.abs(Math.sin(di))), gen = OUT[di].some(([a, b]) => h >= a && h < b), v = +(last && h === cur ? w * (hnow(now) - cur) : w).toFixed(2);
           out[d][h] = { c: gen ? 0 : v, g: gen ? v : 0, pk: +(w * 2.3 + .4).toFixed(1) }; } });
       return { days, d: out, demo: true }; }
     for (const [t, c, g, pk] of A.hh || []) { const d = dstr(t); if (!out[d]) continue; const h = Math.floor(hnow(t)), z = out[d][h] || (out[d][h] = { c: 0, g: 0, pk: 0 }); z.c += c; z.g += g; z.pk = Math.max(z.pk, pk); }

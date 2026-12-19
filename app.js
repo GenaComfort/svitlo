@@ -309,30 +309,38 @@ const linkBar = () => { const s = S.st; let t = '', d = '';
   else if (s && s.link && s.link.house) { t = 'Немає зв’язку з датчиками будинку'; d = `Дані не оновлюються ${agoT(s.link.since)} (з ${hmT(s.link.since)}). Ймовірно, у будинку немає інтернету. Спожите за цей час дорахується після відновлення.`; }
   else if (s && s.link && s.link.own) { t = 'Датчик квартири не на зв’язку'; d = `Дані не оновлюються ${agoT(s.link.since)} (з ${hmT(s.link.since)}). Можливо, немає Wi-Fi або живлення датчика. Спожите за цей час дорахується після відновлення.`; }
   return t ? `<div class="lbar" role="status"><b>${t}</b><span>${d}</span></div>` : ''; };
-const hrsC = s => { const H = s.hrs; if (!H) return ''; const di = S.hday === 'y' ? 0 : 1, day = H.days[di], arr = H.d[day] || [], hh = h => String(h).padStart(2, '0') + ':00';
-  const pts0 = arr.map((z, h) => z ? { h, v: z.c + z.g, g: z.g > z.c, pk: z.pk || 0 } : null).filter(Boolean), tot0 = pts0.reduce((t, p) => t + p.v, 0);
-  const pts = di === 1 && s.now && s.now.hour % 1 < .25 ? pts0.filter(p => p.h !== Math.floor(s.now.hour)) : pts0; // перші 15 хв години — ще мало даних, у кривій не показуємо
-  const fr = di === 1 && s.now ? s.now.hour % 1 : 1, lastP = pts[pts.length - 1], cv = p => p === lastP && di === 1 && p.h === Math.floor(s.now.hour) ? p.v / Math.max(.15, fr) : p.v; // поточна неповна година: темп за годину
-  const tot = tot0, tg = arr.reduce((t, z) => t + (z ? z.g : 0), 0), mx0 = Math.max(.4, ...pts.map(p => cv(p))) * 1.08, stp = [.1, .2, .25, .5, 1, 2, 5].find(x => mx0 / x <= 4) || 10, mx = Math.ceil(mx0 / stp) * stp;
-  let svg = '<div class="cap" style="padding:30px 0;text-align:center">Даних за цей день ще немає</div>', segs = '';
+const DWU = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+const hrsC = s => { const H = s.hrs; if (!H) return ''; const R = S.hday || 't', nd = H.days.length, sel = R === 'y' ? [H.days[nd - 2]] : R === '3' ? H.days.slice(-3) : R === '7' ? H.days : [H.days[nd - 1]], n = sel.length, multi = n > 1, hasToday = sel[n - 1] === H.days[nd - 1];
+  const hh = h => String(h).padStart(2, '0') + ':00', dl = d => { const w = DWU[new Date(d + 'T12:00:00').getDay()]; return w + ' ' + d.slice(8) + '.' + d.slice(5, 7); };
+  const all = []; sel.forEach((d, k) => (H.d[d] || []).forEach((z, h) => { if (z) all.push({ i: k * 24 + h, h, d, k, v: z.c + z.g, g: z.g > z.c, gv: z.g, cv0: z.c }); }));
+  const tot = all.reduce((t, p) => t + p.v, 0), tg = all.reduce((t, p) => t + p.gv, 0), curH = s.now ? Math.floor(s.now.hour) : -1;
+  const pts = hasToday && s.now && s.now.hour % 1 < .25 ? all.filter(p => !(p.k === n - 1 && p.h === curH)) : all;
+  const fr = s.now ? s.now.hour % 1 : 1, lastP = pts[pts.length - 1], cv = p => hasToday && p === lastP && p.k === n - 1 && p.h === curH ? p.v / Math.max(.25, fr) : p.v;
+  let svg = '<div class="cap" style="padding:30px 0;text-align:center">Даних за цей період ще немає</div>', list = '', ax = '';
   if (pts.length) {
-    const W = 240, Hh = 100, X = h => (h + .5) * 10, Y = v => Hh - v / mx * Hh, P = pts.map(p => [X(p.h), Y(cv(p))]);
-    if (P.length === 1) P.unshift([P[0][0] - 5, P[0][1]]);
-    let d = `M${P[0][0]},${P[0][1]}`; for (let k = 0; k < P.length - 1; k++) { const a = P[k - 1] || P[k], b = P[k], c = P[k + 1], e = P[k + 2] || c; d += ` C${b[0] + (c[0] - a[0]) / 6},${b[1] + (c[1] - a[1]) / 6} ${c[0] - (e[0] - b[0]) / 6},${c[1] - (e[1] - b[1]) / 6} ${c[0]},${c[1]}`; }
-    const x0 = P[0][0], x1 = P[P.length - 1][0], area = d + ` L${x1},${Hh} L${x0},${Hh} Z`;
-    const stops = pts.map(p => { const col = p.g ? 'var(--gen-dot)' : 'var(--ok-dot)', a = (p.h * 10) / W * 100, b = ((p.h + 1) * 10) / W * 100; return `<stop offset="${a}%" stop-color="${col}"/><stop offset="${b}%" stop-color="${col}"/>`; }).join('');
-    const pkP = pts.filter(p => cv(p) === p.v).reduce((m, p) => p.v > m.v ? p : m, pts[0]), now = di === 1 ? pts[pts.length - 1] : null;
+    const W = n * 240, Hh = 100, X = i => (i + .5) * 10, mx0 = Math.max(.4, ...pts.map(cv)) * 1.08, stp = [.1, .2, .25, .5, 1, 2, 5].find(x => mx0 / x <= 5) || 10, mx = Math.ceil(mx0 / stp) * stp, Y = v => Hh - v / mx * Hh;
+    // крива розривається там, де немає даних (наприклад, датчик був офлайн)
+    const runs = []; for (const p of pts) { const L = runs[runs.length - 1]; if (L && L[L.length - 1].i === p.i - 1) L.push(p); else runs.push([p]); }
+    const curve = P => { if (P.length === 1) P = [[P[0][0] - 4, P[0][1]], [P[0][0] + 4, P[0][1]]]; let d = `M${P[0][0]},${P[0][1]}`; for (let k = 0; k < P.length - 1; k++) { const a = P[k - 1] || P[k], b = P[k], c = P[k + 1], e = P[k + 2] || c; d += ` C${b[0] + (c[0] - a[0]) / 6},${Math.min(Hh, b[1] + (c[1] - a[1]) / 6)} ${c[0] - (e[0] - b[0]) / 6},${Math.min(Hh, c[1] - (e[1] - b[1]) / 6)} ${c[0]},${c[1]}`; } return [d, P[0][0], P[P.length - 1][0]]; };
+    const paths = runs.map(r => curve(r.map(p => [X(p.i), Y(cv(p))])));
+    const stops = pts.map(p => { const col = p.g ? 'var(--gen-dot)' : 'var(--ok-dot)'; return `<stop offset="${p.i * 10 / W * 100}%" stop-color="${col}"/><stop offset="${(p.i + 1) * 10 / W * 100}%" stop-color="${col}"/>`; }).join('');
+    const pkP = pts.filter(p => cv(p) === p.v).reduce((m, p) => p.v > m.v ? p : m, pts[0]), nowP = hasToday ? pts[pts.length - 1] : null;
+    const vl = multi ? Array.from({ length: n * 2 - 1 }, (_, k) => k + 1).filter(k => n < 7 || k % 2 === 0).map(k => `<line x1="${k * 120}" x2="${k * 120}" y1="0" y2="${Hh}" class="${k % 2 ? 'hgv' : 'hgd'}"/>`).join('') : [3, 6, 9, 12, 15, 18, 21].map(h => `<line x1="${h * 10}" x2="${h * 10}" y1="0" y2="${Hh}" class="hgv"/>`).join('');
     const yl = `<div class="hyl">${Array.from({ length: Math.round(mx / stp) + 1 }, (_, k) => `<span style="top:${Y(k * stp)}%">${String(+(k * stp).toFixed(2)).replace('.', ',')}</span>`).join('')}</div>`;
-    svg = `<div class="hcx">${yl}<div class="hcw"><svg class="hcv" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hcg" x1="0" x2="${W}" gradientUnits="userSpaceOnUse">${stops.replace(/(\d+(\.\d+)?)%/g, (m, n) => n + '%')}</linearGradient></defs>
-${Array.from({ length: Math.round(mx / stp) + 1 }, (_, k) => `<line x1="0" x2="${W}" y1="${Y(k * stp)}" y2="${Y(k * stp)}" class="hgl"/>`).join('')}${[3, 6, 9, 12, 15, 18, 21].map(h => `<line x1="${h * 10}" x2="${h * 10}" y1="0" y2="${Hh}" class="hgv"/>`).join('')}<path d="${area}" fill="url(#hcg)" opacity=".22"/><path d="${d}" fill="none" stroke="url(#hcg)" stroke-width="2.4" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>
-<span class="hpk" style="left:${X(pkP.h) / W * 100}%;top:${Y(pkP.v)}%">${f2(pkP.v)}</span>${now ? `<span class="hnow" style="left:${X(now.h) / W * 100}%;top:${Y(cv(now))}%"></span>` : ''}</div></div>`;
-    const S2 = []; for (const p of pts) { const L = S2[S2.length - 1]; if (L && L.g === p.g && L.e === p.h) { L.e = p.h + 1; L.v += p.v; } else S2.push({ g: p.g, s: p.h, e: p.h + 1, v: p.v }); }
-    segs = S2.map(x => `<div class="hsr"><i class="dt" style="background:var(${x.g ? '--gen-dot' : '--ok-dot'})"></i><span>${hh(x.s)}–${hh(x.e)}</span><span class="cap">${x.g ? 'генератор' : 'місто'} · ${x.e - x.s} год</span><b>${f2(x.v)} кВт</b></div>`).join('');
+    svg = `<div class="hcx">${yl}<div class="hcw"><svg class="hcv" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hcg" x1="0" x2="${W}" gradientUnits="userSpaceOnUse">${stops}</linearGradient></defs>
+${Array.from({ length: Math.round(mx / stp) + 1 }, (_, k) => `<line x1="0" x2="${W}" y1="${Y(k * stp)}" y2="${Y(k * stp)}" class="hgl"/>`).join('')}${vl}
+${paths.map(([d, x0, x1]) => `<path d="${d} L${x1},${Hh} L${x0},${Hh} Z" fill="url(#hcg)" opacity=".22"/><path d="${d}" fill="none" stroke="url(#hcg)" stroke-width="${multi ? 1.8 : 2.4}" vector-effect="non-scaling-stroke" stroke-linecap="round"/>`).join('')}</svg>
+<span class="hpk" style="left:${X(pkP.i) / W * 100}%;top:${Y(pkP.v)}%">${f2(pkP.v)}</span>${nowP ? `<span class="hnow" style="left:${X(nowP.i) / W * 100}%;top:${Y(cv(nowP))}%"></span>` : ''}</div></div>`;
+    ax = multi ? `<div class="hax hax2 haxd">${sel.map(d => `<span>${n > 3 ? DWU[new Date(d + 'T12:00:00').getDay()] : dl(d)}</span>`).join('')}</div>` : '<div class="hax hax2"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>';
+    if (!multi) { const S2 = []; for (const p of all) { const L = S2[S2.length - 1]; if (L && L.g === p.g && L.e === p.h) { L.e = p.h + 1; L.v += p.v; } else S2.push({ g: p.g, s: p.h, e: p.h + 1, v: p.v }); }
+      list = S2.map(x => `<div class="hsr"><i class="dt" style="background:var(${x.g ? '--gen-dot' : '--ok-dot'})"></i><span>${hh(x.s)}–${hh(x.e)}</span><span class="cap">${x.g ? 'генератор' : 'місто'} · ${x.e - x.s} год</span><b>${f2(x.v)} кВт</b></div>`).join(''); }
+    else list = sel.slice().reverse().map(d => { const a = all.filter(p => p.d === d); if (!a.length) return ''; const gh = a.filter(p => p.g).length, v = a.reduce((t, p) => t + p.v, 0), g = a.reduce((t, p) => t + p.gv, 0);
+      return `<div class="hsr hsd"><i class="dt" style="background:var(${gh ? '--gen-dot' : '--ok-dot'})"></i><span>${dl(d)}</span><span class="cap">${gh ? 'генератор ' + gh + ' год · ' + f2(g) + ' кВт' : 'весь день місто'}</span><b>${f2(v)} кВт</b></div>`; }).join('');
   }
   return `<section class="c hrc"><div class="ch">${I('chart')}<span>Споживання по годинах</span>${H.demo ? '<i class="dm">демо</i>' : ''}</div>
-<div class="sg hsg">${[['y', 'Вчора'], ['t', 'Сьогодні']].map(([k, l]) => `<button class="${(S.hday === 'y' ? 'y' : 't') === k ? 'on' : ''}" data-a="hday" data-v="${k}">${l}</button>`).join('')}</div>
+<div class="sg hsg">${[['t', 'Сьогодні'], ['y', 'Вчора'], ['3', '3 дні'], ['7', 'Тиждень']].map(([k, l]) => `<button class="${R === k ? 'on' : ''}" data-a="hday" data-v="${k}">${l}</button>`).join('')}</div>
 <div class="htt"><div><span class="cap">Разом</span><b>${f2(tot)} <u>кВт</u></b></div><div><span class="cap">На генераторі</span><b class="hg">${f2(tg)} <u>кВт</u></b></div></div>
-${svg}<div class="hax hax2"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>${segs ? `<div class="hss">${segs}</div>` : ''}</section>`; };
+${svg}${ax}${list ? `<div class="hss">${list}</div>` : ''}</section>`; };
 const fuelBar = () => { const f = S.st && S.st.fuel; if (!f || !f.duty) return ''; const dn = f.demo && S.demoFuelDone, run = dn ? 0 : f.run, left = dn ? f.tank * 60 : f.left, need = dn ? false : f.need, dd = m => dur(Math.max(0, m));
   if (!need) return `<div class="fchip">⛽ Генератор заправлено · до заправки ≈ ${dd(left)}${!f.demo && f.by && f.by !== 'admin' ? ' · кв. ' + esc(f.by) : ''}</div>`;
   return `<div class="fbar"><div class="fb1"><span class="fbi">⛽</span><div><b>${f.crit ? 'Бак на межі — заправте генератор!' : 'Заправте генератор'}</b><div class="fbs">${f.has ? 'Відпрацював ' + dd(run) + ' після заправки · бака вистачить ≈ ' + dd(left) : 'Заправку ще не відмічено'}</div></div></div><button class="fbb" data-a="refuel">✅ Заправлено</button></div>`; };
