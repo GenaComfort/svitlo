@@ -309,6 +309,13 @@ const linkBar = () => { const s = S.st; let t = '', d = '';
   else if (s && s.link && s.link.house) { t = 'Немає зв’язку з датчиками будинку'; d = `Дані не оновлюються ${agoT(s.link.since)} (з ${hmT(s.link.since)}). Ймовірно, у будинку немає інтернету. Спожите за цей час дорахується після відновлення.`; }
   else if (s && s.link && s.link.own) { t = 'Датчик квартири не на зв’язку'; d = `Дані не оновлюються ${agoT(s.link.since)} (з ${hmT(s.link.since)}). Можливо, немає Wi-Fi або живлення датчика. Спожите за цей час дорахується після відновлення.`; }
   return t ? `<div class="lbar" role="status"><b>${t}</b><span>${d}</span></div>` : ''; };
+const hTip = i => { const H = window.HC, p = H && H.by[i]; if (!p) return ''; const x = H.X(i) / H.W * 100, hh = h => String(h).padStart(2, '0') + ':00';
+  return `<span class="hvl" style="left:${x}%"></span><span class="hdot${p.g ? ' g' : ''}" style="left:${x}%;top:${H.Y(H.cv(p))}%"></span><span class="htip" style="left:${Math.min(80, Math.max(20, x))}%;top:${Math.max(0, H.Y(H.cv(p)))}%"><b>${f2(p.v)} кВт</b><span>${H.multi ? H.dl(p.d) + ', ' : ''}${hh(p.h)}–${hh(p.h + 1)} · ${p.g ? 'генератор' : 'місто'}</span></span>`; };
+document.addEventListener('pointerdown', e => { const w = e.target.closest && e.target.closest('.hcw'); if (!w) { if (S.htip != null && !e.target.closest('.hrc')) { S.htip = null; document.querySelectorAll('.hcw .htip,.hcw .hvl,.hcw .hdot').forEach(x => x.remove()); } return; }
+  const pick = ev => { const H = window.HC; if (!H) return; const r = w.getBoundingClientRect(), i = Math.max(0, Math.min(H.n * 24 - 1, Math.floor((ev.clientX - r.left) / r.width * H.n * 24))); let j = i; for (let k = 0; k < 4 && !H.by[j]; k++) j = H.by[i - k] ? i - k : H.by[i + k] ? i + k : j; if (!H.by[j]) return;
+    S.htip = j; w.querySelectorAll('.htip,.hvl,.hdot,.hpk').forEach(x => x.remove()); w.insertAdjacentHTML('beforeend', hTip(j)); };
+  pick(e); const mv = ev => pick(ev), up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up); });
 const DWU = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 const hrsC = s => { const H = s.hrs; if (!H) return ''; const R = S.hday || 't', nd = H.days.length, sel = R === 'y' ? [H.days[nd - 2]] : R === '3' ? H.days.slice(-3) : R === '7' ? H.days : [H.days[nd - 1]], n = sel.length, multi = n > 1, hasToday = sel[n - 1] === H.days[nd - 1];
   const hh = h => String(h).padStart(2, '0') + ':00', dl = d => { const w = DWU[new Date(d + 'T12:00:00').getDay()]; return w + ' ' + d.slice(8) + '.' + d.slice(5, 7); };
@@ -323,19 +330,20 @@ const hrsC = s => { const H = s.hrs; if (!H) return ''; const R = S.hday || 't',
     const runs = []; for (const p of pts) { const L = runs[runs.length - 1]; if (L && L[L.length - 1].i === p.i - 1) L.push(p); else runs.push([p]); }
     const curve = P => { if (P.length === 1) P = [[P[0][0] - 4, P[0][1]], [P[0][0] + 4, P[0][1]]]; let d = `M${P[0][0]},${P[0][1]}`; for (let k = 0; k < P.length - 1; k++) { const a = P[k - 1] || P[k], b = P[k], c = P[k + 1], e = P[k + 2] || c; d += ` C${b[0] + (c[0] - a[0]) / 6},${Math.min(Hh, b[1] + (c[1] - a[1]) / 6)} ${c[0] - (e[0] - b[0]) / 6},${Math.min(Hh, c[1] - (e[1] - b[1]) / 6)} ${c[0]},${c[1]}`; } return [d, P[0][0], P[P.length - 1][0]]; };
     const paths = runs.map(r => curve(r.map(p => [X(p.i), Y(cv(p))])));
-    const stops = pts.map(p => { const col = p.g ? 'var(--gen-dot)' : 'var(--ok-dot)'; return `<stop offset="${p.i * 10 / W * 100}%" stop-color="${col}"/><stop offset="${(p.i + 1) * 10 / W * 100}%" stop-color="${col}"/>`; }).join('');
+    const stops = pts.map(p => { const col = p.g ? 'var(--gen-dot)' : 'var(--cityq)'; return `<stop offset="${p.i * 10 / W * 100}%" stop-color="${col}"/><stop offset="${(p.i + 1) * 10 / W * 100}%" stop-color="${col}"/>`; }).join('');
+    window.HC = { W, n, Y, X, cv, by: Object.fromEntries(pts.map(p => [p.i, p])), dl, multi };
     const pkP = pts.filter(p => cv(p) === p.v).reduce((m, p) => p.v > m.v ? p : m, pts[0]), nowP = hasToday ? pts[pts.length - 1] : null;
     const vl = multi ? Array.from({ length: n * 2 - 1 }, (_, k) => k + 1).filter(k => n < 7 || k % 2 === 0).map(k => `<line x1="${k * 120}" x2="${k * 120}" y1="0" y2="${Hh}" class="${k % 2 ? 'hgv' : 'hgd'}"/>`).join('') : [3, 6, 9, 12, 15, 18, 21].map(h => `<line x1="${h * 10}" x2="${h * 10}" y1="0" y2="${Hh}" class="hgv"/>`).join('');
     const yl = `<div class="hyl">${Array.from({ length: Math.round(mx / stp) + 1 }, (_, k) => `<span style="top:${Y(k * stp)}%">${String(+(k * stp).toFixed(2)).replace('.', ',')}</span>`).join('')}</div>`;
-    svg = `<div class="hcx">${yl}<div class="hcw"><svg class="hcv" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hcg" x1="0" x2="${W}" gradientUnits="userSpaceOnUse">${stops}</linearGradient></defs>
+    svg = `<div class="hcx">${yl}<div class="hcw" data-noswipe><svg class="hcv" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hcg" x1="0" x2="${W}" gradientUnits="userSpaceOnUse">${stops}</linearGradient></defs>
 ${Array.from({ length: Math.round(mx / stp) + 1 }, (_, k) => `<line x1="0" x2="${W}" y1="${Y(k * stp)}" y2="${Y(k * stp)}" class="hgl"/>`).join('')}${vl}
 ${paths.map(([d, x0, x1]) => `<path d="${d} L${x1},${Hh} L${x0},${Hh} Z" fill="url(#hcg)" opacity=".22"/><path d="${d}" fill="none" stroke="url(#hcg)" stroke-width="${multi ? 1.8 : 2.4}" vector-effect="non-scaling-stroke" stroke-linecap="round"/>`).join('')}</svg>
-<span class="hpk" style="left:${X(pkP.i) / W * 100}%;top:${Y(pkP.v)}%">${f2(pkP.v)}</span>${nowP ? `<span class="hnow" style="left:${X(nowP.i) / W * 100}%;top:${Y(cv(nowP))}%"></span>` : ''}</div></div>`;
+${S.htip != null && HC.by[S.htip] ? hTip(S.htip) : `<span class="hpk" style="left:${X(pkP.i) / W * 100}%;top:${Y(pkP.v)}%">${f2(pkP.v)}</span>`}${nowP ? `<span class="hnow" style="left:${X(nowP.i) / W * 100}%;top:${Y(cv(nowP))}%"></span>` : ''}</div></div>`;
     ax = multi ? `<div class="hax hax2 haxd">${sel.map(d => `<span>${n > 3 ? DWU[new Date(d + 'T12:00:00').getDay()] : dl(d)}</span>`).join('')}</div>` : '<div class="hax hax2"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>';
     if (!multi) { const S2 = []; for (const p of all) { const L = S2[S2.length - 1]; if (L && L.g === p.g && L.e === p.h) { L.e = p.h + 1; L.v += p.v; } else S2.push({ g: p.g, s: p.h, e: p.h + 1, v: p.v }); }
-      list = S2.map(x => `<div class="hsr"><i class="dt" style="background:var(${x.g ? '--gen-dot' : '--ok-dot'})"></i><span>${hh(x.s)}–${hh(x.e)}</span><span class="cap">${x.g ? 'генератор' : 'місто'} · ${x.e - x.s} год</span><b>${f2(x.v)} кВт</b></div>`).join(''); }
+      list = S2.map(x => `<div class="hsr"><i class="dt" style="background:var(${x.g ? '--gen-dot' : '--cityq'})"></i><span>${hh(x.s)}–${hh(x.e)}</span><span class="cap">${x.g ? 'генератор' : 'місто'} · ${x.e - x.s} год</span><b>${f2(x.v)} кВт</b></div>`).join(''); }
     else list = sel.slice().reverse().map(d => { const a = all.filter(p => p.d === d); if (!a.length) return ''; const gh = a.filter(p => p.g).length, v = a.reduce((t, p) => t + p.v, 0), g = a.reduce((t, p) => t + p.gv, 0);
-      return `<div class="hsr hsd"><i class="dt" style="background:var(${gh ? '--gen-dot' : '--ok-dot'})"></i><span>${dl(d)}</span><span class="cap">${gh ? 'генератор ' + gh + ' год · ' + f2(g) + ' кВт' : 'весь день місто'}</span><b>${f2(v)} кВт</b></div>`; }).join('');
+      return `<div class="hsr hsd"><i class="dt" style="background:var(${gh ? '--gen-dot' : '--cityq'})"></i><span>${dl(d)}</span><span class="cap">${gh ? 'генератор ' + gh + ' год · ' + f2(g) + ' кВт' : 'весь день місто'}</span><b>${f2(v)} кВт</b></div>`; }).join('');
   }
   return `<section class="c hrc"><div class="ch">${I('chart')}<span>Споживання по годинах</span>${H.demo ? '<i class="dm">демо</i>' : ''}</div>
 <div class="sg hsg">${[['t', 'Сьогодні'], ['y', 'Вчора'], ['3', '3 дні'], ['7', 'Тиждень']].map(([k, l]) => `<button class="${R === k ? 'on' : ''}" data-a="hday" data-v="${k}">${l}</button>`).join('')}</div>
@@ -435,7 +443,7 @@ document.addEventListener('click', e => {
   else if (a === 'per') { S.per = v; if (S.view === 'stats') render(); }
   else if (a === 'cp') { S.cp = v; render(); }
   else if (a === 'refuel') refuelDo();
-  else if (a === 'hday') { S.hday = v; render(); }
+  else if (a === 'hday') { S.hday = v; S.htip = null; render(); }
   else if (a === 'src') { S.srcSel = v; S.srcMode = S.lastNm || 'city'; render(); }
   else if (a === 'dlg') openDlg();
   else if (a === 'x') dlg.close();
