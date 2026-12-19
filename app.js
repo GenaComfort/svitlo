@@ -320,6 +320,7 @@ const DWU = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 const hrsC = s => { const H = s.hrs; if (!H) return ''; const R = S.hday || 't', nd = H.days.length, sel = R === 'y' ? [H.days[nd - 2]] : R === '3' ? H.days.slice(-3) : R === '7' ? H.days : [H.days[nd - 1]], n = sel.length, multi = n > 1, hasToday = sel[n - 1] === H.days[nd - 1];
   const hh = h => String(h).padStart(2, '0') + ':00', dl = d => { const w = DWU[new Date(d + 'T12:00:00').getDay()]; return w + ' ' + d.slice(8) + '.' + d.slice(5, 7); };
   const all = []; sel.forEach((d, k) => (H.d[d] || []).forEach((z, h) => { if (z) all.push({ i: k * 24 + h, h, d, k, v: z.c + z.g, g: z.g > z.c, gv: z.g, cv0: z.c }); }));
+  const gpk = all.filter(p => p.gv > 0).reduce((m, p) => !m || p.gv > m.gv ? p : m, null);
   const tot = all.reduce((t, p) => t + p.v, 0), tg = all.reduce((t, p) => t + p.gv, 0), curH = s.now ? Math.floor(s.now.hour) : -1;
   const pts = hasToday && s.now && s.now.hour % 1 < .25 ? all.filter(p => !(p.k === n - 1 && p.h === curH)) : all;
   const fr = s.now ? s.now.hour % 1 : 1, lastP = pts[pts.length - 1], cv = p => hasToday && p === lastP && p.k === n - 1 && p.h === curH ? p.v / Math.max(.25, fr) : p.v;
@@ -332,7 +333,7 @@ const hrsC = s => { const H = s.hrs; if (!H) return ''; const R = S.hday || 't',
     const paths = runs.map(r => curve(r.map(p => [X(p.i), Y(cv(p))])));
     const stops = pts.map(p => { const col = p.g ? 'var(--gen-dot)' : 'var(--cityq)'; return `<stop offset="${p.i * 10 / W * 100}%" stop-color="${col}"/><stop offset="${(p.i + 1) * 10 / W * 100}%" stop-color="${col}"/>`; }).join('');
     window.HC = { W, n, Y, X, cv, by: Object.fromEntries(pts.map(p => [p.i, p])), dl, multi };
-    const pkP = pts.filter(p => cv(p) === p.v).reduce((m, p) => p.v > m.v ? p : m, pts[0]), nowP = hasToday ? pts[pts.length - 1] : null;
+    const pkP = gpk && pts.includes(gpk) ? gpk : pts.filter(p => cv(p) === p.v).reduce((m, p) => p.v > m.v ? p : m, pts[0]), nowP = hasToday ? pts[pts.length - 1] : null;
     const vl = multi ? Array.from({ length: n * 2 - 1 }, (_, k) => k + 1).filter(k => n < 7 || k % 2 === 0).map(k => `<line x1="${k * 120}" x2="${k * 120}" y1="0" y2="${Hh}" class="${k % 2 ? 'hgv' : 'hgd'}"/>`).join('') : [3, 6, 9, 12, 15, 18, 21].map(h => `<line x1="${h * 10}" x2="${h * 10}" y1="0" y2="${Hh}" class="hgv"/>`).join('');
     const yl = `<div class="hyl">${Array.from({ length: Math.round(mx / stp) + 1 }, (_, k) => `<span style="top:${Y(k * stp)}%">${String(+(k * stp).toFixed(2)).replace('.', ',')}</span>`).join('')}</div>`;
     svg = `<div class="hcx">${yl}<div class="hcw" data-noswipe><svg class="hcv" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hcg" x1="0" x2="${W}" gradientUnits="userSpaceOnUse">${stops}</linearGradient></defs>
@@ -347,7 +348,7 @@ ${S.htip != null && HC.by[S.htip] ? hTip(S.htip) : `<span class="hpk" style="lef
   }
   return `<section class="c hrc"><div class="ch">${I('chart')}<span>Споживання по годинах</span>${H.demo ? '<i class="dm">демо</i>' : ''}</div>
 <div class="sg hsg">${[['t', 'Сьогодні'], ['y', 'Вчора'], ['3', '3 дні'], ['7', 'Тиждень']].map(([k, l]) => `<button class="${R === k ? 'on' : ''}" data-a="hday" data-v="${k}">${l}</button>`).join('')}</div>
-<div class="htt"><div><span class="cap">Разом</span><b>${f2(tot)} <u>кВт</u></b></div><div><span class="cap">На генераторі</span><b class="hg">${f2(tg)} <u>кВт</u></b></div></div>
+<div class="htt"><div><span class="cap">Разом</span><b>${f2(tot)} <u>кВт</u></b></div><div><span class="cap">На генераторі</span><b class="hg">${f2(tg)} <u>кВт</u></b></div><div><span class="cap">Пік генератора</span>${gpk ? `<b class="hg">${f2(gpk.gv)} <u>кВт</u></b><span class="hpc">за годину ${multi ? DWU[new Date(gpk.d + 'T12:00:00').getDay()] + ' ' : ''}${hh(gpk.h)}–${hh(gpk.h + 1)}</span>` : '<b>—</b><span class="hpc">генератор не працював</span>'}</div></div>
 ${svg}${ax}${list ? `<div class="hss">${list}</div>` : ''}</section>`; };
 const fuelBar = () => { const f = S.st && S.st.fuel; if (!f || !f.duty) return ''; const dn = f.demo && S.demoFuelDone, run = dn ? 0 : f.run, left = dn ? f.tank * 60 : f.left, need = dn ? false : f.need, dd = m => dur(Math.max(0, m));
   if (!need) return `<div class="fchip">⛽ Генератор заправлено · до заправки ≈ ${dd(left)}${!f.demo && f.by && f.by !== 'admin' ? ' · кв. ' + esc(f.by) : ''}</div>`;
