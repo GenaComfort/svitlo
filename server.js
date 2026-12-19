@@ -210,7 +210,7 @@ const WD = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 function maskIp(ip) { ip = String(ip || ''); if (ip.includes(':') && !ip.includes('.')) return ip.split(':').slice(0, 2).join(':') + ':…'; const p = ip.replace('::ffff:', '').split('.'); return p.length === 4 ? p[0] + '.' + p[1] + '.*.*' : '—'; }
 function logLogin(k, a, ok, ip) { db.logins.push({ ts: Date.now(), k, a, ok, ip: maskIp(ip) }); if (db.logins.length > 500) db.logins.splice(0, db.logins.length - 500); touch(); }
 // ---------- «Енергія»: потік, фази, графік, обліки ----------
-const HIST_STEP = 300000;
+const HIST_STEP = 60000; // запис потужності раз на хвилину
 // Показники будинку = сума/середнє по датчиках квартир (D103). Джерело (місто/генератор) визначає лише режим.
 function aggHouse(now) {
   const L = Object.values(db.apts).map(A => A.last).filter(l => l && now - l.ts < STALE); if (!L.length) return null;
@@ -938,7 +938,7 @@ function demoInit() {
 function tick() {
   const now = Date.now(); setMode(effMode(now), now); pushSoon(now); pushBalance(now); pushOwner(now); pushFuel(now);
   { const src0 = db.mode === 'gen' ? db.dev.generator : db.mode === 'city' ? db.dev.city : null, ag = (db.mode === 'gen' || db.mode === 'city') ? aggHouse(now) : null, src = ag ? { ts: now, p: ag.p } : (src0 && now - src0.ts < STALE ? src0 : null), last = db.hist[db.hist.length - 1];
-    if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); if (db.mode === 'gen') { const L2 = db.histG[db.histG.length - 1]; if (L2 && L2.t === hb) { L2.p = +((L2.p * L2.n + pv) / (L2.n + 1)).toFixed(2); L2.n++; } else db.histG.push({ t: hb, p: pv, n: 1 }); if (db.histG.length > 840) db.histG.shift(); } } if (db.hist.length > 2100) db.hist.splice(0, db.hist.length - 2100); touch(); } }
+    if (src && now - src.ts < STALE && (!last || now - last.t >= HIST_STEP)) { db.hist.push({ t: now, p: +(src.p || 0).toFixed(2), m: db.mode }); { const hb = Math.floor(now / 36e5) * 36e5, L = db.histH[db.histH.length - 1], pv = +(src.p || 0); if (L && L.t === hb) { L.p = +((L.p * L.n + pv) / (L.n + 1)).toFixed(2); L.n++; } else db.histH.push({ t: hb, p: pv, n: 1 }); if (db.histH.length > 840) db.histH.shift(); if (db.mode === 'gen') { const L2 = db.histG[db.histG.length - 1]; if (L2 && L2.t === hb) { L2.p = +((L2.p * L2.n + pv) / (L2.n + 1)).toFixed(2); L2.n++; } else db.histG.push({ t: hb, p: pv, n: 1 }); if (db.histG.length > 840) db.histG.shift(); } } if (db.hist.length > 4400) db.hist.splice(0, db.hist.length - 4400); touch(); } }
   const cut = dstr(now - 62 * 864e5); for (const a of Object.values(db.apts)) for (const k of Object.keys(a.d)) if (k < cut) { delete a.d[k]; touch(); }
   const old = dstr(now - 3 * 864e5); for (const k of Object.keys(db.sched.days)) if (k < old) { delete db.sched.days[k]; touch(); }
   save();
