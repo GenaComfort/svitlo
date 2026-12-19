@@ -56,6 +56,23 @@ function curOutage(now) {
   const inn = m.find(z => z[0] <= h0 && h0 < z[1]) || m.filter(z => z[0] > h0 && z[0] - h0 <= 1).sort((a, b) => a[0] - b[0])[0] || m.filter(z => z[1] <= h0 && h0 - z[1] <= 1).sort((a, b) => b[1] - a[1])[0];
   if (!inn) return null; const f = x => { const t = Math.round(((x % 24) + 24) % 24 * 60) % 1440; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }; return f(inn[0]) + '–' + f(inn[1]);
 }
+// пояснення до пуша: як відключення/увімкнення співвідноситься з графіком
+function schedNote(kind, now) {
+  if (!db.sched.days[dstr(now)]) return '';
+  const h0 = hnow(now), segs = []; for (const [off, t] of [[-24, now - 864e5], [0, now], [24, now + 864e5]]) for (const z of (db.sched.days[dstr(t)] || [])) segs.push([z[0] + off, z[1] + off]);
+  segs.sort((a, b) => a[0] - b[0]); const m = []; for (const z of segs) { const l = m[m.length - 1]; if (l && z[0] <= l[1] + 1e-6) l[1] = Math.max(l[1], z[1]); else m.push([z[0], z[1]]); }
+  const f = x => { const t = Math.round(((x % 24) + 24) % 24 * 60) % 1440; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }, fe = x => (x > 0 && Math.abs(x % 24) < 1e-6 ? '24:00' : f(x)), mn = x => { const t = Math.round(x * 60); return t >= 60 ? Math.floor(t / 60) + ' год' + (t % 60 ? ' ' + t % 60 + ' хв' : '') : t + ' хв'; };
+  const inn = m.find(z => z[0] <= h0 && h0 < z[1]);
+  if (kind === 'off') {
+    if (inn) return 'За графіком: відключення ' + f(inn[0]) + '–' + fe(inn[1]) + (h0 - inn[0] > .25 ? ' (світло протрималось на ' + mn(h0 - inn[0]) + ' довше)' : '');
+    const nx = m.find(z => z[0] > h0 && z[0] - h0 <= 1); if (nx) return 'Раніше графіка на ' + mn(nx[0] - h0) + ': за графіком відключення ' + f(nx[0]) + '–' + fe(nx[1]);
+    return 'Позапланово: за графіком зараз світло мало бути';
+  }
+  if (inn) return 'Раніше графіка: за графіком відключення до ' + fe(inn[1]);
+  const pv = m.filter(z => z[1] <= h0 && h0 - z[1] <= 1.5).sort((a, b) => b[1] - a[1])[0];
+  if (pv) return h0 - pv[1] > .25 ? 'За графіком світло мало бути з ' + fe(pv[1]) + ' — дали на ' + mn(h0 - pv[1]) + ' пізніше' : 'Як за графіком: відключення ' + f(pv[0]) + '–' + fe(pv[1]);
+  return 'Відключення було позапланове';
+}
 // ручний режим з адмінки (аварійний): діє обмежений час, потім знову авто за датчиками
 const forced = now => db.forceMode && now < db.forceMode.until ? db.forceMode : null;
 function effMode(now) { const f = forced(now); if (f) return f.m;
@@ -84,8 +101,8 @@ function setMode(m, now) {
     if (pr && pr.m !== m) {
       db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift();
       {
-        const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since), so = curOutage(now);
-        const msgM = m === 'gen' ? { title: '🔴 Світло зникло о ' + hmK(now), body: 'Працює генератор • світло було ' + was + (so ? ' • За графіком: ' + so : ''), tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося о ' + hmK(now), body: 'Міська мережа • світла не було ' + was + (so ? ' • За графіком: ' + so : ''), tag: 'mode', k: 'mode' };
+        const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since), sn = k => schedNote(k, now);
+        const msgM = m === 'gen' ? { title: '🔴 Світло зникло о ' + hmK(now), body: 'Працює генератор. Світло було ' + was + '.' + (sn('off') ? '\n' + sn('off') : ''), tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося о ' + hmK(now), body: 'Міська мережа. Світла не було ' + was + '.' + (sn('on') ? '\n' + sn('on') : ''), tag: 'mode', k: 'mode' };
         addFeed(msgM.title, msgM.body); if (Object.keys(db.subs || {}).length) pushTo(() => true, msgM).catch(() => {});
       }
     }
