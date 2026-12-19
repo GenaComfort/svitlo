@@ -166,7 +166,7 @@ function ingest(it, now) {
     if (prev && Number.isFinite(tot) && tot < prev.t - 0.005) { A.lowN = (A.lowN || 0) + 1; if (A.lowN < 5) keepT = true; else A.lowN = 0; } else A.lowN = 0;
     // стрибок, неможливий фізично (понад 30 кВт за час між кадрами) — не записуємо як споживання
     if (prev && delta > 30 * (ts - prev.ts) / 36e5 + 0.02) { (db.glitch = db.glitch || []).push({ a, ts, delta: +delta.toFixed(3) }); if (db.glitch.length > 50) db.glitch.shift(); delta = 0; }
-    if (prev && delta > 0 && ts - prev.ts > 120000) { bookSpread(A, delta, prev.ts, ts); delta = 0; } // датчик мовчав: розкладаємо накопичене по часу і режимах провалу
+    if (prev && delta > 0 && ts - prev.ts > 10 * 6e4) { bookSpread(A, delta, prev.ts, ts); delta = 0; } // довге мовчання (понад 10 хв) — розкладаємо по часу; короткий провал (перемикання, роутер) — усе в поточний режим // датчик мовчав: розкладаємо накопичене по часу і режимах провалу
     const dk = dstr(ts), mk = dk.slice(0, 7), G = db.gapAcc; let k = db.mode === 'gen' ? 'g' : 'c';
     if (db.mode !== 'gen' && db.mode !== 'city' && G) { // провал зв'язку = джерело вже переключилося: був місто → пишемо генератору і навпаки (до GAP_INV_MIN хв)
       if (ts - G.since <= GAP_INV_MIN * 6e4) { k = G.from === 'city' ? 'g' : 'c'; if (delta > 0) { const ik = a + '|' + dk + '|' + mk + '|' + k; G.items[ik] = (G.items[ik] || 0) + delta; } }
