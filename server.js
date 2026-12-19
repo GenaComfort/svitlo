@@ -161,7 +161,11 @@ function ingest(it, now) {
     const A = db.apts[a] || (db.apts[a] = { city0: 0, gen0: 0, c: 0, g: 0, d: {}, m: {} });
     const tot = +it.total_kwh, prev = A.last;
     if (prev && ts - prev.ts > 30000) A.gap = { s: prev.ts, e: ts }; // провал зв'язку квартири (напр. роутер перезавантажився при перемиканні джерела)
-    let delta = 0; if (prev && Number.isFinite(tot) && tot >= prev.t) delta = tot - prev.t;
+    let delta = 0, keepT = false; if (prev && Number.isFinite(tot) && tot >= prev.t) delta = tot - prev.t;
+    // захист від збоїв лічильника: разове «падіння» ігноруємо (не міняємо базу); скидання лічильника приймаємо лише після 5 кадрів поспіль
+    if (prev && Number.isFinite(tot) && tot < prev.t - 0.005) { A.lowN = (A.lowN || 0) + 1; if (A.lowN < 5) keepT = true; else A.lowN = 0; } else A.lowN = 0;
+    // стрибок, неможливий фізично (понад 30 кВт за час між кадрами) — не записуємо як споживання
+    if (prev && delta > 30 * (ts - prev.ts) / 36e5 + 0.2) { (db.glitch = db.glitch || []).push({ a, ts, delta: +delta.toFixed(3) }); if (db.glitch.length > 50) db.glitch.shift(); delta = 0; }
     if (prev && delta > 0 && ts - prev.ts > 120000) { bookSpread(A, delta, prev.ts, ts); delta = 0; } // датчик мовчав: розкладаємо накопичене по часу і режимах провалу
     const dk = dstr(ts), mk = dk.slice(0, 7), G = db.gapAcc; let k = db.mode === 'gen' ? 'g' : 'c';
     if (db.mode !== 'gen' && db.mode !== 'city' && G) { // провал зв'язку = джерело вже переключилося: був місто → пишемо генератору і навпаки (до GAP_INV_MIN хв)
@@ -169,7 +173,7 @@ function ingest(it, now) {
       else k = G.from === 'city' ? 'c' : 'g';
     }
     A[k] += delta; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += delta; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += delta;
-    { const ar = x => (Array.isArray(x) ? x : []).map(Number).filter(Number.isFinite); A.last = { ts, t: Number.isFinite(tot) ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0, v: ar(it.voltage), c: ar(it.current), pk: ar(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null }; }
+    { const ar = x => (Array.isArray(x) ? x : []).map(Number).filter(Number.isFinite); A.last = { ts, t: Number.isFinite(tot) && !keepT ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0, v: ar(it.voltage), c: ar(it.current), pk: ar(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null }; }
     if (Array.isArray(it.voltage)) { const vv = it.voltage.map(Number).filter(Number.isFinite); av = [a, vv, ts]; }
     if (A.pkd !== dk) { A.pkd = dk; A.pkv = 0; } A.pkv = Math.max(A.pkv || 0, +it.power_kw || 0);
     { const hb = Math.floor(ts / 36e5) * 36e5, H = A.hh = A.hh || []; let L = H[H.length - 1]; if (!L || L[0] !== hb) { L = [hb, 0, 0, 0]; H.push(L); if (H.length > 1440) H.splice(0, H.length - 1440); }
@@ -681,6 +685,18 @@ async function handle(req, res) {
       const rows = Object.keys(db.apts).sort(cmpA).map(a => { const A = db.apts[a], r = monthsOf(A, cur, 999).find(x => x.mk === mk); return r ? { a, ...r } : { a, none: true }; });
       return send(res, 200, { months, mk, cur, rows });
     }
+    if (p === '/api/admin/kwh') { // перегляд і ручне коригування кВт квартири за день
+      const b = M === 'POST' ? await json(req, 1e4) : Object.fromEntries(u.searchParams), A = db.apts[String(b.a || '')], dk = String(b.date || dstr(Date.now()));
+      if (!A) return send(res, 400, { error: 'Такої квартири немає' });
+      if (M === 'POST') { const v = +b.v, fr = b.from === 'g' ? 'g' : 'c', to = b.to === 'g' ? 'g' : b.to === 'c' ? 'c' : null; const D = A.d[dk];
+        if (!D || !(v > 0) || v > D[fr] + 1e-6 || fr === to) return send(res, 400, { error: 'Неможливо: перевірте дату й кількість (не більше, ніж записано)' });
+        const mv = (k, x) => { A[k] += x; D[k] += x; const M2 = A.m[dk.slice(0, 7)]; if (M2) M2[k] += x; };
+        mv(fr, -v); if (to) mv(to, v);
+        let r = v; const j = fr === 'g' ? 2 : 1; for (const H of (A.hh || []).filter(x => dstr(x[0]) === dk).sort((p2, q) => q[j] - p2[j])) { const w = Math.min(r, H[j]); H[j] = +(H[j] - w).toFixed(4); if (to) H[to === 'g' ? 2 : 1] = +(H[to === 'g' ? 2 : 1] + w).toFixed(4); r -= w; if (r <= 0) break; }
+        if (A.sess && !to && dstr(A.sess.since) <= dk) { /* сесія — від загальної суми, скоротиться сама */ }
+        (db.kwhLog = db.kwhLog || []).push({ ts: Date.now(), a: b.a, dk, fr, to, v }); touch(); save(); }
+      return send(res, 200, { a: b.a, date: dk, day: A.d[dk] || { c: 0, g: 0 }, city: A.city0 + A.c, gen: A.gen0 + A.g, meter: A.last ? A.last.t : null, log: (db.kwhLog || []).filter(x => x.a === b.a).slice(-5), glitch: (db.glitch || []).filter(x => x.a === b.a).slice(-5) });
+    }
     if (p === '/api/admin/nogen' && M === 'POST') { const b = await json(req, 1e4), A = db.apts[String(b.a || '')]; if (!A) return send(res, 400, { error: 'Такої квартири немає' }); if (b.on) A.nogen = true; else delete A.nogen; touch(); save(); return send(res, 200, { ok: true }); }
     if (p === '/api/admin/mode' && M === 'POST') {
       const b = await json(req, 1e4), now = Date.now();
@@ -766,11 +782,11 @@ const dense = a => { const r = a ? Array.from(a) : []; return r.length && r.ever
 const mqttCache = {};
 function mqttFrame(id, P, ip, now) { // кадр датчика (усі топіки одного циклу) → звичайний /api/ingest
   mqttSeen[id] = { ts: now, ip, keys: Object.keys(P) };
-  const d = (db.mqttDevs || {})[id]; if (!d) return;
   // кадр може прийти неповним (частина фаз у наступному кадрі, особливо після перепідключення) → тримаємо останні значення кожної фази
+  const d = (db.mqttDevs || {})[id]; if (!d) return;
   const C = mqttCache[id] = mqttCache[id] || {}, merge = (k, fresh) => { const o = C[k] = C[k] || {}; for (const [i, v] of Object.entries(P[k] || {})) if (Number.isFinite(+v)) o[i] = { v: +v, t: now }; return Object.keys(o).sort().map(i => o[i]).filter(x => !fresh || now - x.t < fresh).map(x => x.v); };
   const W = merge('W', 15000), V = merge('V', 15000), A = merge('A', 15000), PF = merge('PF', 15000).map(x => x > 1.5 ? x / 100 : x), sum = a => a.reduce((q, x) => q + x, 0); // smart-MAIC шле PF у відсотках (85 = 0,85)
-  const nph = C.nph = Math.max(C.nph || 0, Object.keys(P.W || P.V || {}).length, Object.keys(P.Wh || {}).length);
+  const nph = C.nph = Math.max(C.nph || 0, d && d.role === 'apt' ? 3 : 1, Object.keys(P.W || P.V || {}).length, Object.keys(P.Wh || {}).length); // D103 — завжди 3 фази
   const wh = merge('Wh'), kw = merge('KWh'), kwh = wh.length && wh.length >= nph ? sum(wh) / 1000 : kw.length && kw.length >= nph && !wh.length ? sum(kw) : undefined; // лічильник — лише коли відомі всі фази
   const it = { power_kw: sum(W) / 1000, voltage: V, current: A, ts: now };
   if (kwh !== undefined) it.total_kwh = kwh;
