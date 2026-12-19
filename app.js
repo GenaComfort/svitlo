@@ -313,7 +313,7 @@ const hrsC = s => { const H = s.hrs; if (!H) return ''; const di = S.hday === 'y
   const pts0 = arr.map((z, h) => z ? { h, v: z.c + z.g, g: z.g > z.c, pk: z.pk || 0 } : null).filter(Boolean), tot0 = pts0.reduce((t, p) => t + p.v, 0);
   const pts = di === 1 && s.now && s.now.hour % 1 < .25 ? pts0.filter(p => p.h !== Math.floor(s.now.hour)) : pts0; // перші 15 хв години — ще мало даних, у кривій не показуємо
   const fr = di === 1 && s.now ? s.now.hour % 1 : 1, lastP = pts[pts.length - 1], cv = p => p === lastP && di === 1 && p.h === Math.floor(s.now.hour) ? p.v / Math.max(.15, fr) : p.v; // поточна неповна година: темп за годину
-  const tot = tot0, tg = arr.reduce((t, z) => t + (z ? z.g : 0), 0), mx = Math.max(.4, ...pts.map(p => cv(p))) * 1.12;
+  const tot = tot0, tg = arr.reduce((t, z) => t + (z ? z.g : 0), 0), mx0 = Math.max(.4, ...pts.map(p => cv(p))) * 1.08, stp = [.1, .2, .25, .5, 1, 2, 5].find(x => mx0 / x <= 4) || 10, mx = Math.ceil(mx0 / stp) * stp;
   let svg = '<div class="cap" style="padding:30px 0;text-align:center">Даних за цей день ще немає</div>', segs = '';
   if (pts.length) {
     const W = 240, Hh = 100, X = h => (h + .5) * 10, Y = v => Hh - v / mx * Hh, P = pts.map(p => [X(p.h), Y(cv(p))]);
@@ -322,16 +322,17 @@ const hrsC = s => { const H = s.hrs; if (!H) return ''; const di = S.hday === 'y
     const x0 = P[0][0], x1 = P[P.length - 1][0], area = d + ` L${x1},${Hh} L${x0},${Hh} Z`;
     const stops = pts.map(p => { const col = p.g ? 'var(--gen-dot)' : 'var(--ok-dot)', a = (p.h * 10) / W * 100, b = ((p.h + 1) * 10) / W * 100; return `<stop offset="${a}%" stop-color="${col}"/><stop offset="${b}%" stop-color="${col}"/>`; }).join('');
     const pkP = pts.filter(p => cv(p) === p.v).reduce((m, p) => p.v > m.v ? p : m, pts[0]), now = di === 1 ? pts[pts.length - 1] : null;
-    svg = `<div class="hcw"><svg class="hcv" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hcg" x1="0" x2="${W}" gradientUnits="userSpaceOnUse">${stops.replace(/(\d+(\.\d+)?)%/g, (m, n) => n + '%')}</linearGradient></defs>
-${[.25, .5, .75].map(f => `<line x1="0" x2="${W}" y1="${Hh * f}" y2="${Hh * f}" class="hgl"/>`).join('')}<path d="${area}" fill="url(#hcg)" opacity=".22"/><path d="${d}" fill="none" stroke="url(#hcg)" stroke-width="2.4" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>
-<span class="hpk" style="left:${X(pkP.h) / W * 100}%;top:${Y(pkP.v)}%">${f2(pkP.v)}</span>${now ? `<span class="hnow" style="left:${X(now.h) / W * 100}%;top:${Y(cv(now))}%"></span>` : ''}</div>`;
+    const yl = `<div class="hyl">${Array.from({ length: Math.round(mx / stp) + 1 }, (_, k) => `<span style="top:${Y(k * stp)}%">${String(+(k * stp).toFixed(2)).replace('.', ',')}</span>`).join('')}</div>`;
+    svg = `<div class="hcx">${yl}<div class="hcw"><svg class="hcv" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hcg" x1="0" x2="${W}" gradientUnits="userSpaceOnUse">${stops.replace(/(\d+(\.\d+)?)%/g, (m, n) => n + '%')}</linearGradient></defs>
+${Array.from({ length: Math.round(mx / stp) + 1 }, (_, k) => `<line x1="0" x2="${W}" y1="${Y(k * stp)}" y2="${Y(k * stp)}" class="hgl"/>`).join('')}${[3, 6, 9, 12, 15, 18, 21].map(h => `<line x1="${h * 10}" x2="${h * 10}" y1="0" y2="${Hh}" class="hgv"/>`).join('')}<path d="${area}" fill="url(#hcg)" opacity=".22"/><path d="${d}" fill="none" stroke="url(#hcg)" stroke-width="2.4" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>
+<span class="hpk" style="left:${X(pkP.h) / W * 100}%;top:${Y(pkP.v)}%">${f2(pkP.v)}</span>${now ? `<span class="hnow" style="left:${X(now.h) / W * 100}%;top:${Y(cv(now))}%"></span>` : ''}</div></div>`;
     const S2 = []; for (const p of pts) { const L = S2[S2.length - 1]; if (L && L.g === p.g && L.e === p.h) { L.e = p.h + 1; L.v += p.v; } else S2.push({ g: p.g, s: p.h, e: p.h + 1, v: p.v }); }
     segs = S2.map(x => `<div class="hsr"><i class="dt" style="background:var(${x.g ? '--gen-dot' : '--ok-dot'})"></i><span>${hh(x.s)}–${hh(x.e)}</span><span class="cap">${x.g ? 'генератор' : 'місто'} · ${x.e - x.s} год</span><b>${f2(x.v)} кВт</b></div>`).join('');
   }
   return `<section class="c hrc"><div class="ch">${I('chart')}<span>Споживання по годинах</span>${H.demo ? '<i class="dm">демо</i>' : ''}</div>
 <div class="sg hsg">${[['y', 'Вчора'], ['t', 'Сьогодні']].map(([k, l]) => `<button class="${(S.hday === 'y' ? 'y' : 't') === k ? 'on' : ''}" data-a="hday" data-v="${k}">${l}</button>`).join('')}</div>
 <div class="htt"><div><span class="cap">Разом</span><b>${f2(tot)} <u>кВт</u></b></div><div><span class="cap">На генераторі</span><b class="hg">${f2(tg)} <u>кВт</u></b></div></div>
-${svg}<div class="hax"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>${segs ? `<div class="hss">${segs}</div>` : ''}</section>`; };
+${svg}<div class="hax hax2"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>${segs ? `<div class="hss">${segs}</div>` : ''}</section>`; };
 const fuelBar = () => { const f = S.st && S.st.fuel; if (!f || !f.duty) return ''; const dn = f.demo && S.demoFuelDone, run = dn ? 0 : f.run, left = dn ? f.tank * 60 : f.left, need = dn ? false : f.need, dd = m => dur(Math.max(0, m));
   if (!need) return `<div class="fchip">⛽ Генератор заправлено · до заправки ≈ ${dd(left)}${!f.demo && f.by && f.by !== 'admin' ? ' · кв. ' + esc(f.by) : ''}</div>`;
   return `<div class="fbar"><div class="fb1"><span class="fbi">⛽</span><div><b>${f.crit ? 'Бак на межі — заправте генератор!' : 'Заправте генератор'}</b><div class="fbs">${f.has ? 'Відпрацював ' + dd(run) + ' після заправки · бака вистачить ≈ ' + dd(left) : 'Заправку ще не відмічено'}</div></div></div><button class="fbb" data-a="refuel">✅ Заправлено</button></div>`; };
