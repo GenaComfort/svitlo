@@ -28,6 +28,7 @@ const dur = min => { min = Math.max(0, Math.round(min)); const h = Math.floor(mi
 const du = hrs => dur(hrs * 60);
 function agoTxt() {
   if (!S.st) return S.err ? 'немає зв’язку' : 'завантаження…';
+  if (S.err && S.at) return 'дані на ' + hmT(S.at);
   if (!S.st.updated) return 'немає даних від датчиків';
   const m = Math.floor((nowTs() - S.st.updated) / 6e4);
   return 'оновлено ' + (m < 1 ? 'щойно' : m < 60 ? `${m} хв тому` : `${Math.floor(m / 60)} год тому`);
