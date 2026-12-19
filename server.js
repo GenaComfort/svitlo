@@ -413,6 +413,11 @@ async function pushOne(s, msg) {
   } catch (e) { return 'err ' + e.message; }
 }
 db.feed = db.feed || []; db.afeed = db.afeed || {};
+// одноразова прив'язка датчиків (запит власника 19.12.2026): D101 1862274548 → місто, D103 1828738048 → кв. 2/34. Повторно не додається, якщо видалити в адмінці
+if (!db.seedDev1) { db.mqttDevs = db.mqttDevs || {}; const t = Date.now();
+  if (!db.mqttDevs['1862274548']) db.mqttDevs['1862274548'] = { role: 'city', apt: '', ts: t };
+  if (db.apts['2/34'] && !db.mqttDevs['1828738048']) db.mqttDevs['1828738048'] = { role: 'apt', apt: '2/34', ts: t };
+  db.seedDev1 = !!db.apts['2/34']; dirty = true; }
 function addFeed(t, b, apt) { const L = apt ? (db.afeed[apt] = db.afeed[apt] || []) : db.feed; L.push({ ts: Date.now(), t, b }); if (L.length > (apt ? 20 : 50)) L.shift(); touch(); }
 const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sched: 'Новий графік і зміни в ньому', soon: 'За 30 хвилин до відключення', fuel: 'Пора заправити генератор', bal: 'Низький баланс', calc: 'Новий розрахунок за місяць', msg: 'Повідомлення від адміністратора', volt: 'Напруга у квартирі: просадка, стрибок, зникла фаза' };
 const fmtN = n => Math.round(n).toLocaleString('uk-UA').replace(/ /g, ' ');
