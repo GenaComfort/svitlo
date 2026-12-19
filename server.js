@@ -33,14 +33,15 @@ const hnow = ts => { const o = lp(ts); return +o.hour + (+o.minute) / 60 + (+o.s
 const mid = ts => ts - hnow(ts) * 3600e3;
 
 // ---------- режим: місто / генератор ----------
+const CITY_STALE = (+E.CITY_STALE_SEC || 60) * 1000; // скільки секунд мовчання D101 (ввід міста) = світла немає
 function evalMode(now) {
-  const f = d => d && now - d.ts < STALE, c = db.dev.city, g = db.dev.generator;
-  const cityOk = f(c) && c.v.length > 0 && Math.min(...c.v) >= MIN_V;
+  const f = d => d && now - d.ts < STALE, fc = d => d && now - d.ts < CITY_STALE, c = db.dev.city, g = db.dev.generator;
+  const cityOk = fc(c) && c.v.length > 0 && Math.min(...c.v) >= MIN_V;
   const genOn = f(g) && ((g.v.length && Math.max(...g.v) >= MIN_V) || g.p > 0.3);
   // немає окремого датчика генератора: міста нема (датчик мовчить), а квартири передають дані -> працює генератор
-  const aptOn = c && !f(c) && Object.values(db.apts).some(A => A.last && now - A.last.ts < STALE);
+  const aptOn = c && !fc(c) && Object.values(db.apts).some(A => A.last && now - A.last.ts < STALE);
   // датчиків у квартирах ще немає зовсім: мовчання D101 (ввід міста) вважаємо відключенням міста → генератор
-  const noApt = c && !f(c) && !Object.values(db.apts).some(A => A.last);
+  const noApt = c && !fc(c) && !Object.values(db.apts).some(A => A.last);
   return cityOk ? 'city' : genOn || aptOn || noApt ? 'gen' : (f(c) || f(g)) ? 'off' : 'unknown';
 }
 function gapMove(items, toFrom) { // toFrom=true: кВт·год провалу в режим «до провалу»; false: у протилежний (переключення джерела)
@@ -65,7 +66,7 @@ function setMode(m, now) {
   const n0 = now; // справжній час виклику (now нижче може зсуватися для початку генератора)
   if ((m === 'unknown' || m === 'off') && (db.mode === 'city' || db.mode === 'gen') && !db.gapAcc) db.gapAcc = { from: db.mode, since: now, items: {} }; // початок провалу зв'язку
   // зв'язок з роутером зникає на ~1,5 хв після відключення міста: початок генератора ставимо за останнім пакетом датчика міста
-  const cd = db.dev.city; if (m === 'gen' && db.mode !== 'gen' && cd && now - cd.ts >= STALE && cd.ts > (db.modeSince || 0) - 36e5) now = Math.min(now, cd.ts + 30000);
+  const cd = db.dev.city; if (m === 'gen' && db.mode !== 'gen' && cd && now - cd.ts >= CITY_STALE && cd.ts > (db.modeSince || 0) - 36e5) now = Math.min(now, cd.ts + 5000);
   const last = db.periods[db.periods.length - 1];
   if (last && last.src === 'city' && last.e != null && last.e > now) last.e = now;
   if (last && last.e == null) last.e = now;
@@ -830,6 +831,7 @@ function tick() {
   save();
 }
 setInterval(tick, 30000);
+setInterval(() => { const now = Date.now(); setMode(effMode(now), now); }, 2000); // швидка перевірка режиму (мовчання D101)
 if (AUTO_ON) { setTimeout(autoSched, 5000); setInterval(autoSched, Math.max(60, +E.TG_POLL_SEC || 120) * 1000); } if (YASNO.on && AUTO_ON) setTimeout(yasnoLoop, 8000); process.on('SIGTERM', () => { save(); process.exit(0); });
 
 // ---------- DEMO: тестові дані та імітація датчиків ----------
