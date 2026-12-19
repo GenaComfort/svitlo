@@ -57,6 +57,20 @@ function curOutage(now) {
   if (!inn) return null; const f = x => { const t = Math.round(((x % 24) + 24) % 24 * 60) % 1440; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }; return f(inn[0]) + '–' + f(inn[1]);
 }
 // пояснення до пуша: як відключення/увімкнення співвідноситься з графіком
+// відключення за графіком в абсолютному часі (вчора…завтра), суміжні злиті
+function schedAbs(now) { const out = []; for (const k of [-1, 0, 1]) { const t = now + k * 864e5, m0 = mid(t); for (const z of (db.sched.days[dstr(t)] || [])) out.push([m0 + z[0] * 36e5, m0 + z[1] * 36e5]); }
+  out.sort((a, b) => a[0] - b[0]); const m = []; for (const z of out) { const l = m[m.length - 1]; if (l && z[0] <= l[1] + 1000) l[1] = Math.max(l[1], z[1]); else m.push(z); } return m; }
+function onNote(now, from) { // пояснення до «Світло з'явилося»: порівнюємо з відключенням за графіком, яке йшло, коли світло зникло
+  if (!db.sched.days[dstr(now)] && !db.sched.days[dstr(from)]) return '';
+  const m = schedAbs(now), hm = t => { const o = lp(t); return o.hour + ':' + o.minute; }, end = z => (lp(z[1]).hour === '00' && lp(z[1]).minute === '00' && z[1] > z[0] ? '24:00' : hm(z[1]));
+  const mn = ms => { const t = Math.round(Math.abs(ms) / 6e4); return t >= 60 ? Math.floor(t / 60) + ' год' + (t % 60 ? ' ' + t % 60 + ' хв' : '') : t + ' хв'; };
+  const z = (from ? m.find(q => q[0] - 36e5 <= from && from < q[1]) : null) || m.find(q => q[0] <= now && now < q[1]);
+  if (!z) return 'Відключення було позапланове';
+  const d = now - z[1];
+  if (Math.abs(d) <= 15 * 6e4) return 'Як за графіком: відключення ' + hm(z[0]) + '–' + end(z);
+  if (d < 0) return 'Раніше графіка на ' + mn(d) + ': за графіком відключення до ' + end(z);
+  return 'За графіком увімкнення о ' + end(z) + ', дали на ' + mn(d) + ' пізніше';
+}
 function schedNote(kind, now) {
   if (!db.sched.days[dstr(now)]) return '';
   const h0 = hnow(now), segs = []; for (const [off, t] of [[-24, now - 864e5], [0, now], [24, now + 864e5]]) for (const z of (db.sched.days[dstr(t)] || [])) segs.push([z[0] + off, z[1] + off]);
@@ -102,7 +116,7 @@ function setMode(m, now) {
       db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift();
       {
         const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since), sn = k => schedNote(k, now);
-        const msgM = m === 'gen' ? { title: '🔴 Світло зникло о ' + hmK(now), body: 'Працює генератор. Світло було ' + was + '.' + (sn('off') ? '\n' + sn('off') : ''), tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося о ' + hmK(now), body: 'Міська мережа. Світла не було ' + was + '.' + (sn('on') ? '\n' + sn('on') : ''), tag: 'mode', k: 'mode' };
+        const msgM = m === 'gen' ? { title: '🔴 Світло зникло о ' + hmK(now), body: 'Працює генератор. Світло було ' + was + '.' + (sn('off') ? '\n' + sn('off') : ''), tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося о ' + hmK(now), body: 'Міська мережа. Світла не було ' + was + '.' + (onNote(now, pr.since) ? '\n' + onNote(now, pr.since) : ''), tag: 'mode', k: 'mode' };
         addFeed(msgM.title, msgM.body); if (Object.keys(db.subs || {}).length) pushTo(() => true, msgM).catch(() => {});
       }
     }
