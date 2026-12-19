@@ -103,6 +103,8 @@ function ingest(it, now) {
     { const ar = x => (Array.isArray(x) ? x : []).map(Number).filter(Number.isFinite); A.last = { ts, t: Number.isFinite(tot) ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0, v: ar(it.voltage), c: ar(it.current), pk: ar(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null }; }
     if (Array.isArray(it.voltage)) { const vv = it.voltage.map(Number).filter(Number.isFinite); av = [a, vv, ts]; }
     if (A.pkd !== dk) { A.pkd = dk; A.pkv = 0; } A.pkv = Math.max(A.pkv || 0, +it.power_kw || 0);
+    { const hb = Math.floor(ts / 36e5) * 36e5, H = A.hh = A.hh || []; let L = H[H.length - 1]; if (!L || L[0] !== hb) { L = [hb, 0, 0, 0]; H.push(L); if (H.length > 1440) H.splice(0, H.length - 1440); }
+      L[k === 'g' ? 2 : 1] = +(L[k === 'g' ? 2 : 1] + delta).toFixed(4); L[3] = Math.max(L[3], +(+it.power_kw || 0).toFixed(2)); } // по годинах: [початок, місто, генератор, пік] за 60 днів
   } else return;
   db.lastIngest = now; touch(); setMode(evalMode(now), now);
   if (av) vwatchApt(av[0], av[1], av[2]); // режим вже оновлено: джерело запису журналу = поточний режим
@@ -236,6 +238,15 @@ function state(aptQ) {
   const events = db.events.slice(-3).reverse().map(e => ({ ts: e.ts, mode: e.mode, text: e.mode === 'city' ? 'Повернулося міське світло' : e.mode === 'gen' ? 'Увімкнувся генератор' : 'Зникло міське світло' }));
   const A = isDemo ? db.demoApt : db.apts[aptQ]; let history = [], week = [];
   let mlog = monthsOf(A, mk, 999);
+  // споживання квартири по годинах: сьогодні й учора
+  const hrs = (() => { if (!A) return null; const days = [dstr(now - 864e5), td], out = { [days[0]]: Array(24).fill(null), [days[1]]: Array(24).fill(null) }, cur = Math.floor(hnow(now));
+    if (isDemo) { const prof = [.32,.28,.26,.25,.27,.35,.62,.95,.88,.7,.62,.66,.78,.7,.64,.69,.85,1.2,1.55,1.68,1.5,1.18,.82,.5];
+      days.forEach((d, di) => { const out8 = di === 0 ? [8, 16] : [6, 10], out2 = di === 0 ? [20, 22] : [17, 21];
+        for (let h = 0; h < 24; h++) { if (di === 1 && h > cur) break; const w = prof[h] * (0.88 + 0.24 * Math.abs(Math.sin(h * 7.3 + di * 3))), gen = (h >= out8[0] && h < out8[1]) || (h >= out2[0] && h < out2[1]), v = +(di === 1 && h === cur ? w * (hnow(now) - cur) : w).toFixed(2);
+          out[d][h] = { c: gen ? 0 : v, g: gen ? v : 0, pk: +(w * 2.3 + .4).toFixed(1) }; } });
+      return { days, d: out, demo: true }; }
+    for (const [t, c, g, pk] of A.hh || []) { const d = dstr(t); if (!out[d]) continue; const h = Math.floor(hnow(t)), z = out[d][h] || (out[d][h] = { c: 0, g: 0, pk: 0 }); z.c += c; z.g += g; z.pk = Math.max(z.pk, pk); }
+    return { days, d: out }; })();
   if (isDemo) { mlog = []; let e = A.gen0 + A.g - ((A.m[mk] || { g: 0 }).g), k = mk; for (const g of [212, 168, 141, 96, 74, 118, 131, 88, 102, 187, 236, 248, 205, 159, 126, 83, 61, 97, 112, 79, 94, 171, 219, 231]) { k = prevMk(k); mlog.push({ mk: k, g, c: 0, gs: +(e - g).toFixed(1), ge: +e.toFixed(1), demo: true }); e -= g; } }
   if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
@@ -274,7 +285,7 @@ function state(aptQ) {
   const link = (() => { if (isDemo) return null; const all = [db.dev.city, ...Object.values(db.apts).map(x => x.last)].filter(x => x && x.ts), seen = Object.values(db.apts).some(x => x.last);
     if (seen && all.length && all.every(x => now - x.ts >= STALE)) return { house: true, since: Math.max(...all.map(x => x.ts)) };
     if (A && A.last && now - A.last.ts >= STALE) return { own: true, since: A.last.ts }; return null; })();
-  return { link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;

@@ -125,6 +125,7 @@ function home() {
 <section class="c"><div class="ch">${I('users')}<span>Ваше місце в будинку</span>${dmb}</div><div class="cap" style="margin:2px 0 6px">${({ all: 'За все споживання: місто + генератор разом', c: 'Лише за містом', g: 'Лише за генератором' })[src]}</div><div class="tri"><div><div class="cap">Місце за місяць</div><b>${rank} <u>з ${cnt}</u></b></div><div><div class="cap">Частка будинку</div><b>${f1(share)} <u>%</u></b></div><div><div class="cap">До середнього</div><b class="${vs > 0 ? 'up' : 'dn'}">${vs > 0 ? '+' : ''}${Math.round(vs)} <u>%</u></b></div></div><div class="bar"><i style="width:${Math.min(100, share * 4)}%"></i></div><div class="cap" style="margin-top:6px">Середнє по будинку ${nf(houseAvg)} кВт за місяць</div></section>
 ${cmpC}
 <section class="c"><div class="ch">${I('meter')}<span>Місто й генератор цього місяця</span>${dmb}</div><div class="split"><i style="width:${cp}%;background:var(--ok-dot)"></i><i style="width:${100 - cp}%;background:var(--gen-dot)"></i></div><div class="rd"><i class="dt" style="background:var(--ok-dot)"></i><div><b>Місто</b><div class="cap">${cp}% місяця · ≈ ${nf(a.mc * ct)} грн</div></div><strong>${nf(a.mc)} <u>кВт</u></strong></div><div class="rd"><i class="dt" style="background:var(--gen-dot)"></i><div><b>Генератор</b><div class="cap">${100 - cp}% місяця${tf ? ' · ≈ ' + nf(a.mg * tf) + ' грн' : ''}</div></div><strong>${nf(a.mg)} <u>кВт</u></strong></div></section>
+${hrsC(s)}
 <section class="c"><div class="ch">${I('chart')}<span>Останні 7 днів</span>${dmb}<span class="cap" style="margin-left:auto">${src === 'all' ? 'місто + генератор' : SL}, кВт</span></div><div class="wk">${week.map(w => `<div><b>${f1(w.v)}</b><span style="height:${Math.max(4, w.v / wmax * 70)}px"><i style="height:${w.v ? Math.round(w.g / w.v * 100) : 0}%"></i></span><em>${esc(w.d)}</em></div>`).join('')}</div><div class="cap" style="margin-top:8px"><i class="lg" style="background:var(--ok-dot)"></i>місто <i class="lg" style="background:var(--gen-dot);margin-left:10px"></i>генератор</div></section>`;
   return head('Моя квартира', sub()) + (a0.demo ? '<div class="note" style="margin:10px 0">Демо-акаунт 0/0: дані симулюються кожні 5 с і ніде не враховуються.</div>' : '') + statusCard() + (demo && !nos0 ? '<div class="note" style="margin:10px 0">Датчики ще не підключені: на сторінці показано приклад даних.</div>' : '') +
     nosW(`<a class="c cur" href="#all"><div class="ch">${I('bolt')}<span>Поточне споживання</span></div><div class="cfl"><div class="big">${f2(a.cur)} <u>кВт</u></div>${flowAnim(m, a.cur)}</div><span class="pill">${chip}</span>${chev}</a>`, nos0, 'Дані з вашого датчика з’являться тут') +
@@ -308,6 +309,15 @@ const linkBar = () => { const s = S.st; let t = '', d = '';
   else if (s && s.link && s.link.house) { t = 'Немає зв’язку з датчиками будинку'; d = `Дані не оновлюються ${agoT(s.link.since)} (з ${hmT(s.link.since)}). Ймовірно, у будинку немає інтернету. Спожите за цей час дорахується після відновлення.`; }
   else if (s && s.link && s.link.own) { t = 'Датчик квартири не на зв’язку'; d = `Дані не оновлюються ${agoT(s.link.since)} (з ${hmT(s.link.since)}). Можливо, немає Wi-Fi або живлення датчика. Спожите за цей час дорахується після відновлення.`; }
   return t ? `<div class="lbar" role="status"><b>${t}</b><span>${d}</span></div>` : ''; };
+const hrsC = s => { const H = s.hrs; if (!H) return ''; const di = S.hday === 'y' ? 0 : 1, day = H.days[di], arr = H.d[day] || [], tot = arr.reduce((t, z) => t + (z ? z.c + z.g : 0), 0), tg = arr.reduce((t, z) => t + (z ? z.g : 0), 0), mx = Math.max(.3, ...arr.map(z => z ? z.c + z.g : 0));
+  const sel = S.hsel != null && arr[S.hsel] ? S.hsel : null, z = sel != null ? arr[sel] : null, hh = h => String(h).padStart(2, '0') + ':00';
+  const info = z ? `<b>${hh(sel)}–${hh(sel + 1 === 24 ? 24 : sel + 1)}</b> · ${z.g >= z.c ? 'генератор' : 'місто'} · <b>${f2(z.c + z.g)} кВт</b>${z.pk ? ' · пік ' + f2(z.pk) + ' кВт' : ''}` : `За ${di ? 'сьогодні' : 'вчора'}: <b>${f2(tot)} кВт</b>, з них на генераторі <b>${f2(tg)} кВт</b>. Торкніться стовпчика.`;
+  return `<section class="c hrc"><div class="ch">${I('chart')}<span>Споживання по годинах</span>${H.demo ? '<i class="dm">демо</i>' : ''}</div>
+<div class="sg hsg">${[['y', 'Вчора'], ['t', 'Сьогодні']].map(([k, l]) => `<button class="${(S.hday === 'y' ? 'y' : 't') === k ? 'on' : ''}" data-a="hday" data-v="${k}">${l}</button>`).join('')}</div>
+<div class="hb">${arr.map((z, h) => { const v = z ? z.c + z.g : 0, gp = z && v ? z.g / v : 0; return `<button class="hbb${sel === h ? ' on' : ''}" data-a="hsel" data-v="${h}" aria-label="${hh(h)}: ${f2(v)} кВт"><i style="height:${v ? Math.max(3, v / mx * 100) : 0}%"><s style="height:${gp * 100}%"></s></i></button>`; }).join('')}</div>
+<div class="hax"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+<div class="hlg"><span><i class="dt" style="background:var(--gen-dot)"></i>генератор</span><span><i class="dt" style="background:var(--ok-dot)"></i>місто</span></div>
+<div class="hinf">${info}</div></section>`; };
 const fuelBar = () => { const f = S.st && S.st.fuel; if (!f || !f.duty) return ''; const dn = f.demo && S.demoFuelDone, run = dn ? 0 : f.run, left = dn ? f.tank * 60 : f.left, need = dn ? false : f.need, dd = m => dur(Math.max(0, m));
   if (!need) return `<div class="fchip">⛽ Генератор заправлено · до заправки ≈ ${dd(left)}${!f.demo && f.by && f.by !== 'admin' ? ' · кв. ' + esc(f.by) : ''}</div>`;
   return `<div class="fbar"><div class="fb1"><span class="fbi">⛽</span><div><b>${f.crit ? 'Бак на межі — заправте генератор!' : 'Заправте генератор'}</b><div class="fbs">${f.has ? 'Відпрацював ' + dd(run) + ' після заправки · бака вистачить ≈ ' + dd(left) : 'Заправку ще не відмічено'}</div></div></div><button class="fbb" data-a="refuel">✅ Заправлено</button></div>`; };
@@ -402,6 +412,8 @@ document.addEventListener('click', e => {
   else if (a === 'per') { S.per = v; if (S.view === 'stats') render(); }
   else if (a === 'cp') { S.cp = v; render(); }
   else if (a === 'refuel') refuelDo();
+  else if (a === 'hday') { S.hday = v; S.hsel = null; render(); }
+  else if (a === 'hsel') { S.hsel = S.hsel === +v ? null : +v; render(); }
   else if (a === 'src') { S.srcSel = v; S.srcMode = S.lastNm || 'city'; render(); }
   else if (a === 'dlg') openDlg();
   else if (a === 'x') dlg.close();
