@@ -130,7 +130,7 @@ function setMode(m, now) {
         addFeed(msgM.title, msgM.body); if (Object.keys(db.subs || {}).length) pushTo(() => true, msgM).catch(() => {});
       }
     }
-    if (!pr || pr.m !== m) db.lastReal = { m, since: now };
+    if (!pr || pr.m !== m) { db.lastReal = { m, since: now }; for (const A of Object.values(db.apts)) A.sess = { since: now, base: A.c + A.g }; } // початок «сесії» місто/генератор
   }
   if (m === 'gen' || m === 'city') { // зв'язок відновився: якщо режим не змінювався, кВт·год провалу повертаємо в нього ж
     if (db.gapAcc) { const G = db.gapAcc, rev = m === G.from; delete db.gapAcc; if (rev) gapMove(G.items, true); db.gapPrev = { G, rev, until: n0 + 2 * 60000 }; }
@@ -343,7 +343,14 @@ function state(aptQ) {
     if (seen && all.length && all.every(x => now - x.ts >= STALE)) return { house: true, since: Math.max(...all.map(x => x.ts)) };
     if (A && A.last && now - A.last.ts >= STALE) return { own: true, since: A.last.ts }; return null; })();
   const fm = forced(now);
-  return { forced: fm ? { m: fm.m, until: fm.until } : null, hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  const sess = (() => { if (!A) return null;
+    if (isDemo) return { m: mode === 'gen' ? 'gen' : 'city', kwh: +(Math.min(36e5 * 6, Math.max(0, now - (since || now))) / 36e5 * 0.85).toFixed(2) };
+    const L = db.lastReal; if (!L || L.m !== mode) return null;
+    if (A.sess && Math.abs(A.sess.since - L.since) <= 1000) return { m: L.m, kwh: +Math.max(0, A.c + A.g - A.sess.base).toFixed(3) };
+    // сесія почалась до цього оновлення: оцінка з погодинних даних (година початку — пропорційно)
+    let k = 0; for (const [t, c, g] of A.hh || []) { if (t + 36e5 <= L.since) continue; const v = c + g; k += t >= L.since ? v : v * (t + 36e5 - L.since) / 36e5; }
+    return { m: L.m, kwh: +k.toFixed(3) }; })();
+  return { sess, forced: fm ? { m: fm.m, until: fm.until } : null, hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
