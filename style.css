@@ -166,3 +166,4 @@ a.c:active,button:active{transition:transform .08s}a.c:active{transform:scale(.9
 .pfnow b{width:7px;height:7px;border-radius:50%;background:var(--ok-dot)}.pfnow.gen b{background:var(--gen-dot)}.pfnow+.dm{margin-left:6px}
 
 .sheet .grab{touch-action:none;cursor:grab;position:relative}.sheet .grab::before{content:'';position:absolute;left:-30px;right:-30px;top:-14px;bottom:-14px}
+.mlh{display:flex;align-items:center;gap:8px;margin:14px 0 2px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;font-weight:700;color:var(--mu)}.rd.ml strong{font-size:15px}

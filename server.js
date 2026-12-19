@@ -208,6 +208,18 @@ function demoFeed(now) {
   const L = [[1.5, '🟢 Світло з’явилося', 'Міська мережа • світла не було 3 год 7 хв'], [4.6, '🔴 Світло зникло', 'Працює генератор • світло було 2 год 10 хв'], [7, '📅 Графік на завтра (черга 15.1)', '00:00–04:30 • 07:00–13:30 • 16:00–22:30'], [22, '🪫 Низький баланс', 'Баланс 450 грн. Поповніть рахунок.'], [26, '🟢 Світло з’явилося', 'Міська мережа • світла не було 2 год 30 хв'], [28.5, '🔴 Світло зникло', 'Працює генератор • світло було 5 год 20 хв'], [40, '⚠️ Напруга у квартирі', 'Просадка напруги: 198 В на фазі B • норма 207–253 В'], [47, '🟢 Світло з’явилося', 'Міська мережа • світла не було 6 год'], [53, '🔴 Світло зникло', 'Працює генератор • світло було 1 год 45 хв'], [60, '📢 Повідомлення адміністрації', 'Сьогодні роботи на генераторі, світла не буде з 14:00'], [72, '📅 Графік на завтра (черга 15.1)', '00:00–04:30 • 07:00–13:30'], [76, '🟢 Світло з’явилося', 'Міська мережа • світла не було 4 год 40 хв'], [79, '🔴 Світло зникло', 'Працює генератор • світло було 3 год 5 хв'], [98, '🧾 Розрахунок за листопад готовий', 'Документ завантажено, дивіться «Фінанси»'], [100, '🟢 Світло з’явилося', 'Міська мережа • світла не було 3 год 30 хв'], [104, '🔴 Світло зникло', 'Працює генератор • світло було 2 год 15 хв'], [120, '🚨 Напруга у квартирі', 'Зникла напруга на фазі C'], [125, '🟢 Світло з’явилося', 'Міська мережа • світла не було 5 год 10 хв'], [130, '🔴 Світло зникло', 'Працює генератор • світло було 4 год'], [150, '📅 Графік на завтра (черга 15.1)', '00:00–04:30 • 07:00–13:30 • 16:00–22:30']];
   const b = Math.floor(now / 6e5) * 6e5; return L.map(x => ({ ts: b - Math.round(x[0] * 36e5), t: x[1], b: x[2], demo: true }));
 }
+// закриті місяці квартири: спожито (генератор/місто) і показання генераторного лічильника на 1 число та на 1 число наступного
+function monthsOf(A, curMk, n = 12) {
+  if (!A) return []; const gNow = A.gen0 + A.g, cNow = A.city0 + A.c, ks = Object.keys(A.m || {}).sort(), out = [];
+  for (const mk of ks.slice().reverse()) { if (mk >= curMk) continue;
+    let gAfter = 0, cAfter = 0; for (const k of ks) if (k > mk) { gAfter += A.m[k].g; cAfter += A.m[k].c; }
+    const z = A.m[mk], ge = gNow - gAfter, ce = cNow - cAfter;
+    out.push({ mk, g: +z.g.toFixed(1), c: +z.c.toFixed(1), gs: +(ge - z.g).toFixed(1), ge: +ge.toFixed(1), cs: +(ce - z.c).toFixed(1), ce: +ce.toFixed(1) });
+    if (out.length >= n) break; }
+  return out;
+}
+const nextMk = mk => { const [y, m] = mk.split('-').map(Number); return m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0'); };
+const prevMk = mk => { const [y, m] = mk.split('-').map(Number); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); };
 function state(aptQ) {
   const now = Date.now(), td = dstr(now), yd = dstr(now - 864e5), tm = dstr(now + 864e5), mk = td.slice(0, 7), o = lp(now);
   const rowOf = (a, A) => {
@@ -223,6 +235,8 @@ function state(aptQ) {
   const src = db.mode === 'gen' ? db.dev.generator : db.dev.city;
   const events = db.events.slice(-3).reverse().map(e => ({ ts: e.ts, mode: e.mode, text: e.mode === 'city' ? 'Повернулося міське світло' : e.mode === 'gen' ? 'Увімкнувся генератор' : 'Зникло міське світло' }));
   const A = isDemo ? db.demoApt : db.apts[aptQ]; let history = [], week = [];
+  let mlog = monthsOf(A, mk, 6);
+  if (isDemo && mlog.length < 3) { mlog = []; let e = A.gen0 + A.g - ((A.m[mk] || { g: 0 }).g), k = mk; for (const g of [212, 168, 141]) { k = prevMk(k); mlog.push({ mk: k, g, c: 0, gs: +(e - g).toFixed(1), ge: +e.toFixed(1), demo: true }); e -= g; } }
   if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
   const srcSum = k => { let w = 0; for (let i = 0; i < 7; i++) w += (A.d[dstr(now - i * 864e5)] || { [k]: 0 })[k]; return { d: (A.d[td] || { [k]: 0 })[k], y: (A.d[yd] || { [k]: 0 })[k], w, m: (A.m[mk] || { [k]: 0 })[k], pm: (A.m[dstr(now - +o.day * 864e5).slice(0, 7)] || { [k]: 0 })[k] }; };
@@ -257,7 +271,7 @@ function state(aptQ) {
   const month = mo ? { title: mo.title, mn: mo.mn, mg: mo.mg, nx: mo.nx, moto: mo.moto, fuelL: mo.fuelL, price: mo.price, fuelCost: mo.fuelCost, start: mo.start, final: mo.final, idle: mo.idle, idleApt: mo.idleApt, otherAll: mo.otherAll, otherApt: mo.otherApt, kwh: mo.tot ? mo.tot.c : 0, avgKw: mo.avgKw || (mo.moto && mo.tot ? +(mo.tot.c / mo.moto).toFixed(2) : 0), lph: mo.lph || (mo.moto ? +(mo.fuelL / mo.moto).toFixed(2) : 0), lpk: mo.lpk || (mo.tot && mo.tot.c ? +(mo.fuelL / mo.tot.c).toFixed(3) : 0) } : null;
   const avlog = ((A && A.vlog) || []).slice(-10).reverse().map(e => ({ s: e.s, e: e.e, k: e.k, ph: e.ph, v: e.v, src: e.src || 'city' }));
   if (isDemo && !avlog.length) [[3.2, 0.1, 'sag', 'B', 198, 'city'], [9.5, 0.05, 'swell', 'A', 257, 'generator'], [27, 0.3, 'sag', 'C', 187, 'city']].forEach(([ago, d, k, ph, v, src]) => avlog.push({ s: now - ago * 36e5, e: now - (ago - d) * 36e5, k, ph, v, src, demo: true }));
-  return { now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -545,6 +559,12 @@ async function handle(req, res) {
       if (b.del) delete db.mqttDevs[id];
       else { const role = b.role === 'city' ? 'city' : 'apt', apt = String(b.apt || '').trim(); if (role === 'apt' && (!db.apts[apt] || apt === DEMO_ID)) return send(res, 400, { error: 'Такої квартири немає' }); db.mqttDevs[id] = { role, apt: role === 'apt' ? apt : '' }; }
       touch(); save(); return send(res, 200, { ok: true });
+    }
+    if (p === '/api/admin/monthly') {
+      const cur = dstr(Date.now()).slice(0, 7), set = new Set(); for (const A of Object.values(db.apts)) for (const k of Object.keys(A.m || {})) if (k < cur) set.add(k);
+      const months = [...set].sort().reverse(), mk = u.searchParams.get('m') || months[0] || prevMk(cur);
+      const rows = Object.keys(db.apts).sort(cmpA).map(a => { const A = db.apts[a], r = monthsOf(A, cur, 999).find(x => x.mk === mk); return r ? { a, ...r } : { a, none: true }; });
+      return send(res, 200, { months, mk, cur, rows });
     }
     if (p === '/api/admin/refuel' && M === 'POST') {
       const d = await json(req, 1e4), now = Date.now();
