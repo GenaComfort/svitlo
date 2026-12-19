@@ -67,7 +67,10 @@ ${info.schedLog && info.schedLog.length ? '<p class="cap" style="margin:0 0 4px"
 
 <section class="c"><div class="ch">5. Квартири: додати або видалити</div>
 <p class="cap" style="margin:6px 0 10px">Нова квартира додається з нульовими даними в останній місяць. Видалення прибирає квартиру, її PIN і рядок в останньому місяці (старі місяці не змінюються).</p>
-<div class="stack"><input id="aptn" placeholder="Номер, наприклад 8/12" aria-label="Номер квартири"><div class="two"><button class="btn" id="aptadd">Додати</button><button class="btn alt" id="aptdel">Видалити</button></div></div><p id="m-apt" class="err"></p></section>
+<div class="stack"><input id="aptn" placeholder="Номер, наприклад 8/12" aria-label="Номер квартири"><div class="two"><button class="btn" id="aptadd">Додати</button><button class="btn alt" id="aptdel">Видалити</button></div></div><p id="m-apt" class="err"></p>
+<div class="ch" style="margin-top:14px;font-size:14px">Квартири без генератора</div><p class="cap" style="margin:4px 0 8px">Бачать лише, чи є світло, графік, години без світла і сповіщення. Без кВт, фінансів і генератора. Демо такого вигляду: квартира 0/1, PIN 0000.</p>
+<div id="nglist" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${(info.nogen || []).length ? info.nogen.map(a => `<button class="btn alt" style="padding:6px 12px;width:auto" data-ng="${esc(a)}">${esc(a)} ✕</button>`).join('') : '<span class="cap">немає</span>'}</div>
+<div class="two"><input id="ngn" placeholder="Квартира, напр. 5/16" aria-label="Квартира без генератора"><button class="btn alt" id="ngadd">Позначити</button></div><p id="m-ng" class="err"></p></section>
 
 <section class="c"><div class="ch">6. Лічильник моточасів генератора</div>
 <p class="cap" style="margin:6px 0 10px">Показання на панелі керування генератора (загальний «пробіг»). Вносьте раз на місяць. Між внесеннями додаток сам додає моточаси за датчиками.</p>
@@ -145,6 +148,9 @@ ${(m.lastBy || []).length ? '<p class="cap" style="margin:10px 0 4px">Остан
   $('fusv').onclick = async () => { try { await post('/api/admin/refuel', { cfg: { tank: parseFloat($('fut').value), warn: parseFloat($('fuw').value), apts: $('fua').value } }); await refresh(); say('fu2', 'Збережено'); } catch (e) { say('fu2', e.message, 1); } };
   $('gmgo').onclick = async () => { const v = parseFloat(String($('gmv').value).replace(',', '.')); if (!Number.isFinite(v) || v < 0) return say('gm', 'Введіть число годин', 1); try { await post('/api/admin/genmeter', { v }); await refresh(); say('gm', 'Збережено: ' + v + ' год'); } catch (e) { say('gm', e.message, 1); } };
   $('aptadd').onclick = () => aptOp(false); $('aptdel').onclick = () => aptOp(true);
+  const ngSet = async (a, on) => { try { await post('/api/admin/nogen', { a, on }); await refresh(); } catch (e) { say('ng', e.message, 1); } };
+  $('ngadd').onclick = () => { const a = $('ngn').value.trim(); if (a) ngSet(a, true); };
+  document.querySelectorAll('[data-ng]').forEach(b => b.onclick = () => { if (confirm('Повернути квартиру ' + b.dataset.ng + ' до звичайного вигляду (з генератором)?')) ngSet(b.dataset.ng, false); });
   $('restgo').onclick = async () => {
     const f = $('rest').files[0]; if (!f) return say('rest', 'Оберіть файл копії', 1);
     if (!confirm('Усі поточні дані буде замінено даними з файлу. Продовжити?')) return;

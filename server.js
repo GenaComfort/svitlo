@@ -127,7 +127,8 @@ function setMode(m, now) {
       {
         const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since), sn = k => schedNote(k, now);
         const msgM = m === 'gen' ? { title: '🔴 Світло зникло о ' + hmK(now), body: 'Працює генератор. Світло було ' + was + '.' + (offNote(now) ? '\n' + offNote(now) : ''), tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося о ' + hmK(now), body: 'Міська мережа. Світла не було ' + was + '.' + (onNote(now, pr.since) ? '\n' + onNote(now, pr.since) : ''), tag: 'mode', k: 'mode' };
-        addFeed(msgM.title, msgM.body); if (Object.keys(db.subs || {}).length) pushTo(() => true, msgM).catch(() => {});
+        addFeed(msgM.title, msgM.body); if (Object.keys(db.subs || {}).length) { pushTo(x => !isNoGen(x.apt), msgM).catch(() => {});
+          const msgN = { ...msgM, body: msgM.body.replace('Працює генератор. ', 'Світла немає. ').replace('Міська мережа. ', '') }; pushTo(x => isNoGen(x.apt), msgN).catch(() => {}); }
       }
     }
     if (!pr || pr.m !== m) { db.lastReal = { m, since: now }; for (const A of Object.values(db.apts)) A.sess = { since: now, base: A.c + A.g }; } // початок «сесії» місто/генератор
@@ -502,7 +503,8 @@ const PUSH_KINDS = { mode: 'Світло зникло / з’явилося', sc
 const fmtN = n => Math.round(n).toLocaleString('uk-UA').replace(/ /g, ' ');
 const hhmm = h => { const t = Math.round(h * 60); return String(Math.floor(t / 60) % 24 || (t >= 1440 ? 24 : 0)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 const inQuiet = (q, now) => { if (!q || !q.on) return false; const h = Math.floor(hnow(now)), f = +q.from, t = +q.to; return f === t ? false : f < t ? h >= f && h < t : h >= f || h < t; };
-const wantsPush = (s, k) => (!k || !s.prefs || s.prefs[k] !== false) && (k === 'own' || !inQuiet(s.quiet, Date.now()));
+const NOGEN_SKIP = ['fuel', 'bal', 'calc', 'volt'];
+const wantsPush = (s, k) => !(isNoGen(s.apt) && NOGEN_SKIP.includes(k)) && (!k || !s.prefs || s.prefs[k] !== false) && (k === 'own' || !inQuiet(s.quiet, Date.now()));
 async function pushTo(pred, msg) { const res = []; for (const s of Object.values(db.subs).filter(x => pred(x) && wantsPush(x, msg.k))) res.push(await pushOne(s, msg)); return res; }
 async function pushEach(kind, fn) { let n = 0; for (const s of Object.values(db.subs)) { if (!wantsPush(s, kind)) continue; const m = fn(s); if (!m) continue; await pushOne(s, { ...m, k: kind }); n++; } return n; }
 const curBal = a => { const id = Object.keys(db.months).sort().pop(), d = id && db.months[id]; if (!d) return null; const x = a === DEMO_ID ? demoRowFor(d) : d.apts.find(z => z.a === a); return x ? (d.bal ? x.b : x.r) : null; };
@@ -530,7 +532,7 @@ function pushSoon(now) {
       if (db.sched.soon[key] || !(now >= t - 30 * 6e4 && now < t)) continue;
       if (q[0] === 0 && prevD.length && prevD[prevD.length - 1][1] >= 24) continue;
       db.sched.soon[key] = true;
-      pushTo(() => true, { k: 'soon', title: '⏰ Скоро відключення', body: 'Через ' + Math.max(1, Math.round((t - now) / 6e4)) + ' хв за графіком (о ' + hhmm(q[0]) + ') • генератор ' + hhmm(q[0]) + '–' + hhmm(q[1]), tag: 'soon' }).catch(() => {}); touch(); } }
+      { const b0 = 'Через ' + Math.max(1, Math.round((t - now) / 6e4)) + ' хв за графіком (о ' + hhmm(q[0]) + ')'; pushTo(x => !isNoGen(x.apt), { k: 'soon', title: '⏰ Скоро відключення', body: b0 + ' • генератор ' + hhmm(q[0]) + '–' + hhmm(q[1]), tag: 'soon' }).catch(() => {}); pushTo(x => isNoGen(x.apt), { k: 'soon', title: '⏰ Скоро відключення', body: b0 + ' • без світла ' + hhmm(q[0]) + '–' + hhmm(q[1]), tag: 'soon' }).catch(() => {}); } touch(); } }
   for (const k of Object.keys(db.sched.soon)) if (k.slice(0, 10) < yd) delete db.sched.soon[k];
 }
 const vaOpen = {};
@@ -598,11 +600,11 @@ async function handle(req, res) {
     if (p === '/api/push/test' && +b.delay > 0) { const d = Math.min(30, +b.delay) * 1000; setTimeout(() => { const s1 = db.subs[b.endpoint]; if (s1 && (!me || s1.apt === me)) pushOne(s1, { title: 'Світло Комфорт', body: 'Тест у фоні: сповіщення працює, коли застосунок закритий ✅', tag: 'test', ttl: 300 }).catch(() => {}); }, d); return send(res, 200, { ok: true, delayed: true }); }
     if (p === '/api/push/test') { const s1 = db.subs[b.endpoint]; if (!s1 || (me && s1.apt !== me)) return send(res, 404, { error: 'no sub' }); const r = [await pushOne(s1, { title: 'Світло Комфорт', body: 'Тестове сповіщення працює ✅', tag: 'test', ttl: 300 })]; return send(res, 200, { ok: r[0] === 'ok', r }); }
   }
-  if (p === '/api/apts' && M === 'GET') return send(res, 200, { apts: Object.keys(db.apts).sort(cmpA).concat(DEMO_ON ? [DEMO_ID] : []) });
+  if (p === '/api/apts' && M === 'GET') return send(res, 200, { apts: Object.keys(db.apts).sort(cmpA).concat(DEMO_ON ? [DEMO_ID, DEMO2] : []) });
   if (p === '/api/state' && M === 'GET') {
     const me = chkTok(ck.apt, 'apt'), adm = isAdm();
     if (!me && !adm) return send(res, 401, { error: 'login' });
-    const st = state(me || u.searchParams.get('apt')); st.me = me || null; st.admin = adm; return send(res, 200, st);
+    const q = me || u.searchParams.get('apt'), d2 = DEMO_ON && q === DEMO2, st = state(d2 ? DEMO_ID : q); st.me = me || null; st.admin = adm; st.nogen = isNoGen(q); if (d2) { st.demo2 = true; st.apts = st.apts.map(x => x.a === DEMO_ID ? { ...x, a: DEMO2 } : x); } return send(res, 200, st);
   }
   if (p === '/api/ingest' && M === 'POST') {
     if (!INGEST_KEY || !eq(req.headers['x-api-key'] || '', INGEST_KEY)) return send(res, 401, { error: 'bad key' });
@@ -629,7 +631,7 @@ async function handle(req, res) {
   }
   if (p.startsWith('/api/admin/')) {
     if (!isAdm()) return send(res, 401, { error: 'admin' });
-    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), fuel: fuelOut(now), mqtt: mqttInfo() }); }
+    if (p === '/api/admin/info') { const now = Date.now(); return send(res, 200, { nogen: Object.keys(db.apts).filter(a => db.apts[a].nogen).sort(cmpA), mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), fuel: fuelOut(now), mqtt: mqttInfo() }); }
     if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
     if (p === '/api/admin/month' && M === 'GET') { const m = db.months[u.searchParams.get('id') || '']; return m ? send(res, 200, m) : send(res, 404, { error: 'Місяць не знайдено' }); }
     if (p === '/api/admin/month' && M === 'POST') {
@@ -650,6 +652,7 @@ async function handle(req, res) {
       const rows = Object.keys(db.apts).sort(cmpA).map(a => { const A = db.apts[a], r = monthsOf(A, cur, 999).find(x => x.mk === mk); return r ? { a, ...r } : { a, none: true }; });
       return send(res, 200, { months, mk, cur, rows });
     }
+    if (p === '/api/admin/nogen' && M === 'POST') { const b = await json(req, 1e4), A = db.apts[String(b.a || '')]; if (!A) return send(res, 400, { error: 'Такої квартири немає' }); if (b.on) A.nogen = true; else delete A.nogen; touch(); save(); return send(res, 200, { ok: true }); }
     if (p === '/api/admin/mode' && M === 'POST') {
       const b = await json(req, 1e4), now = Date.now();
       if (b.m === 'auto') { if (db.forceMode) { db.forceMode = null; addFeed('Режим знову автоматичний', 'Ручний режим вимкнено, режим визначається за датчиками.'); } }
@@ -846,7 +849,8 @@ async function autoSched() {
 }
 
 // ---------- демо-квартира 0/0: симуляція, ніде не враховується ----------
-const DEMO_ID = '0/0', DEMO_ON = E.DEMO_APT !== '0';
+const DEMO_ID = '0/0', DEMO_ON = E.DEMO_APT !== '0', DEMO2 = '0/1'; // 0/1 — демо квартири без генератора
+function isNoGen(a) { return (DEMO_ON && a === DEMO2) || !!(a && db.apts[a] && db.apts[a].nogen); }
 function dPow(ts) { const h = hnow(ts), b = 0.32 + 1.1 * Math.exp(-((h - 8) ** 2) / 3) + 2.4 * Math.exp(-((h - 19.5) ** 2) / 4) + 0.6 * Math.exp(-((h - 13) ** 2) / 5);
   return Math.max(0.12, +(0.6 * b * (1 + 0.18 * Math.sin(ts / 37e3) + 0.1 * Math.sin(ts / 9e3 + 1) + 0.06 * Math.sin(ts / 2.3e3))).toFixed(3)); }
 function segMode(ts) { const sg = db.sched.days[dstr(ts)], h = hnow(ts); return sg && sg.some(q => q[0] <= h && h < q[1]) ? 'gen' : 'city'; }
@@ -873,6 +877,7 @@ function demoRowFor(d) {
 }
 function demoInit() {
   if (!DEMO_ON) return;
+  if (!db.pins[DEMO2]) { const salt = crypto.randomBytes(8).toString('hex'); db.pins[DEMO2] = { salt, hash: pinHash(E.DEMO_PIN || '0000', salt) }; touch(); }
   if (!db.pins[DEMO_ID]) { const salt = crypto.randomBytes(8).toString('hex'); db.pins[DEMO_ID] = { salt, hash: pinHash(E.DEMO_PIN || '0000', salt) }; touch(); }
   demoStep(); setInterval(demoStep, 5000);
 }
