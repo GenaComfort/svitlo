@@ -696,7 +696,7 @@ async function handle(req, res) {
         if (A.sess && !to && dstr(A.sess.since) <= dk) { /* сесія — від загальної суми, скоротиться сама */ }
         (db.kwhLog = db.kwhLog || []).push({ ts: Date.now(), a: b.a, dk, fr, to, v }); touch(); save(); }
       const m0 = mid(new Date(dk + 'T12:00:00Z').getTime()), m1 = m0 + 864e5, hs = db.hist.filter(h => h.t >= m0 - 6e5 && h.t < m1), est = { c: 0, g: 0, n: 0 }; // оцінка за потужністю (зразки кожні 5 хв; увесь будинок)
-      for (let i = 0; i < hs.length; i++) { const h = hs[i], nx = hs[i + 1], t0 = Math.max(h.t, m0), t1 = Math.min(nx ? nx.t : Math.min(Date.now(), h.t + HIST_STEP), h.t + 2 * HIST_STEP, m1); if (t1 <= t0 || (h.m !== 'gen' && h.m !== 'city')) continue; est[h.m === 'gen' ? 'g' : 'c'] += h.p * (t1 - t0) / 36e5; est.n++; }
+      for (let i = 0; i < hs.length; i++) { const h = hs[i], nx = hs[i + 1], t0 = Math.max(h.t, m0), t1 = Math.min(nx ? nx.t : Math.min(Date.now(), h.t + HIST_STEP), h.t + 12 * 6e4, m1); if (t1 <= t0 || (h.m !== 'gen' && h.m !== 'city')) continue; est[h.m === 'gen' ? 'g' : 'c'] += h.p * (t1 - t0) / 36e5; est.n++; }
       est.c = +est.c.toFixed(2); est.g = +est.g.toFixed(2); est.sensors = Object.values(db.apts).filter(x => x.last).length;
       return send(res, 200, { est, a: b.a, date: dk, day: A.d[dk] || { c: 0, g: 0 }, city: A.city0 + A.c, gen: A.gen0 + A.g, meter: A.last ? A.last.t : null, log: (db.kwhLog || []).filter(x => x.a === b.a).slice(-5), glitch: (db.glitch || []).filter(x => x.a === b.a).slice(-5) });
     }
