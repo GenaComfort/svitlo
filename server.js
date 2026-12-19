@@ -39,7 +39,9 @@ function evalMode(now) {
   const genOn = f(g) && ((g.v.length && Math.max(...g.v) >= MIN_V) || g.p > 0.3);
   // немає окремого датчика генератора: міста нема (датчик мовчить), а квартири передають дані -> працює генератор
   const aptOn = c && !f(c) && Object.values(db.apts).some(A => A.last && now - A.last.ts < STALE);
-  return cityOk ? 'city' : genOn || aptOn ? 'gen' : (f(c) || f(g)) ? 'off' : 'unknown';
+  // датчиків у квартирах ще немає зовсім: мовчання D101 (ввід міста) вважаємо відключенням міста → генератор
+  const noApt = c && !f(c) && !Object.values(db.apts).some(A => A.last);
+  return cityOk ? 'city' : genOn || aptOn || noApt ? 'gen' : (f(c) || f(g)) ? 'off' : 'unknown';
 }
 function gapMove(items, toFrom) { // toFrom=true: кВт·год провалу в режим «до провалу»; false: у протилежний (переключення джерела)
   for (const [ik, amt] of Object.entries(items)) { const [a, dk, mk, k] = ik.split('|'), A = db.apts[a]; if (!A) continue; const k2 = k === 'g' ? 'c' : 'g', [x, y] = toFrom ? [k, k2] : [k2, k];
