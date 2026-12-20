@@ -104,8 +104,8 @@ function homeNg() {
     else { nb = 'Позапланове відключення'; ns = 'за графіком зараз світло мало бути'; } }
   const st = m === 'unknown' ? 'датчик не передає дані' : `з ${hm(s.since)} · вже ${dur((nowTs() - s.since) / 6e4)}`;
   const hasObs = !!s.obs;
-  const lamp = `<section class="lamp ${off ? 'off' : 'on'}"><div class="bulb"><span>💡</span></div><div class="lbig">${on ? 'Світло є' : off ? 'Світла немає' : 'Немає даних'}</div><div class="lsub">${st}</div>
-${nb ? `<button class="lnote" data-a="dlg"><b>${nb}</b>${ns ? `<small>${ns}</small>` : ''}</button>` : ''}
+  const lamp = `<section class="lamp ${off ? 'off' : 'on'}"><button class="lgb" data-a="dlg" aria-label="Графік відключень">${I('cc', 20)}<span>графік</span></button><div class="bulb"><span>💡</span></div><div class="lbig">${on ? 'Світло є' : off ? 'Світла немає' : 'Немає даних'}</div><div class="lsub">${st}</div>
+${nb ? `<button class="lnote" data-a="dlg"><span><b>${nb}</b>${ns ? `<small>${ns}</small>` : ''}</span>${I('chev', 18)}</button>` : ''}
 ${hasObs ? `<div class="ltot"><span class="t">Сьогодні</span><span class="pg">${dur(H.city)} зі світлом</span><span class="pr">${dur(H.gen)} без світла</span></div>` : ''}</section>`;
   // день на шкалі
   const d0 = (s.pf || [])[0], real = d0 && !d0.demo;
