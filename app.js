@@ -374,7 +374,7 @@ const linkBar = () => { const s = S.st; let t = '', d = '';
   else if (s && s.link && s.link.own) { t = 'Датчик квартири не на зв’язку'; d = `Дані не оновлюються ${agoT(s.link.since)} (з ${hmT(s.link.since)}). Можливо, немає Wi-Fi або живлення датчика. Спожите за цей час дорахується після відновлення.`; }
   return t ? `<div class="lbar" role="status"><b>${t}</b><span>${d}</span></div>` : ''; };
 const hTip = i => { const H = window.HC, p = H && H.by[i]; if (!p) return ''; const x = H.X(i) / H.W * 100, hh = h => String(h).padStart(2, '0') + ':00';
-  return `<span class="hvl" style="left:${x}%"></span><span class="hdot${p.g ? ' g' : ''}" style="left:${x}%;top:${H.Y(H.cv(p))}%"></span><span class="htip" style="left:${Math.min(80, Math.max(20, x))}%;top:${Math.max(0, H.Y(H.cv(p)))}%"><b>${f2(p.v)} кВт</b>${H.cv(p) !== p.v ? `<span>поки за ${Math.round(H.fr * 60)} хв · темп ≈ ${f2(H.cv(p))} кВт/год</span>` : ''}<span>${H.multi ? H.dl(p.d) + ', ' : ''}${hh(p.h)}–${hh(p.h + 1)} · ${p.g ? 'генератор' : 'місто'}</span>${p.pk ? `<span>ривок до ${f2(p.pk)} кВт</span>` : ''}</span>`; };
+  return `<span class="hvl" style="left:${x}%"></span><span class="hdot${p.g ? ' g' : ''}" style="left:${x}%;top:${H.Y(H.cv(p))}%"></span><span class="htip" style="left:${Math.min(80, Math.max(20, x))}%;top:${Math.max(0, H.Y(H.cv(p)))}%"><b>${f2(p.v)} кВт</b>${H.cur === p ? `<span>поки за ${Math.round(H.fr * 60)} хв — година ще триває</span>` : ''}<span>${H.multi ? H.dl(p.d) + ', ' : ''}${hh(p.h)}–${hh(p.h + 1)} · ${p.g ? 'генератор' : 'місто'}</span>${p.pk ? `<span>ривок до ${f2(p.pk)} кВт</span>` : ''}</span>`; };
 document.addEventListener('pointerdown', e => { const w = e.target.closest && e.target.closest('.hcw'); if (!w) { if (S.htip != null && !e.target.closest('.hrc')) { S.htip = null; document.querySelectorAll('.hcw .htip,.hcw .hvl,.hcw .hdot').forEach(x => x.remove()); } return; }
   const pick = ev => { const H = window.HC; if (!H) return; const r = w.getBoundingClientRect(), i = Math.max(0, Math.min(H.n * 24 - 1, Math.floor((ev.clientX - r.left) / r.width * H.n * 24))); let j = i; for (let k = 0; k < 4 && !H.by[j]; k++) j = H.by[i - k] ? i - k : H.by[i + k] ? i + k : j; if (!H.by[j]) return;
     S.htip = j; w.querySelectorAll('.htip,.hvl,.hdot,.hpk').forEach(x => x.remove()); w.insertAdjacentHTML('beforeend', hTip(j)); };
@@ -386,8 +386,8 @@ const hrsC = s => { const H = s.hrs; if (!H) return ''; const R = S.hday || 't',
   const all = []; sel.forEach((d, k) => (H.d[d] || []).forEach((z, h) => { if (z) all.push({ i: k * 24 + h, h, d, k, v: z.c + z.g, g: z.g > z.c, gv: z.g, cv0: z.c, pk: z.pk || 0, pg: z.pg || 0 }); }));
   const gpk = all.filter(p => p.gv > 0).reduce((m, p) => !m || p.gv > m.gv ? p : m, null), gjk = all.filter(p => p.gv > 0 && p.pg > 0).reduce((m, p) => !m || p.pg > m.pg ? p : m, null);
   const tot = all.reduce((t, p) => t + p.v, 0), tg = all.reduce((t, p) => t + p.gv, 0), curH = s.now ? Math.floor(s.now.hour) : -1;
-  const pts = hasToday && s.now && s.now.hour % 1 < .25 ? all.filter(p => !(p.k === n - 1 && p.h === curH)) : all;
-  const fr = s.now ? s.now.hour % 1 : 1, lastP = pts[pts.length - 1], cv = p => hasToday && p === lastP && p.k === n - 1 && p.h === curH ? p.v / Math.max(.25, fr) : p.v;
+  const pts = all;
+  const fr = s.now ? s.now.hour % 1 : 1, lastP = pts[pts.length - 1], cv = p => p.v;
   let svg = '<div class="cap" style="padding:30px 0;text-align:center">Даних за цей період ще немає</div>', list = '', ax = '';
   if (pts.length) {
     const W = n * 240, Hh = 100, X = i => (i + .5) * 10, mx0 = Math.max(.4, ...pts.map(cv)) * 1.08, stp = [.1, .2, .25, .5, 1, 2, 5].find(x => mx0 / x <= 5) || 10, mx = Math.ceil(mx0 / stp) * stp, Y = v => Hh - v / mx * Hh;
@@ -396,7 +396,7 @@ const hrsC = s => { const H = s.hrs; if (!H) return ''; const R = S.hday || 't',
     const curve = P => { if (P.length === 1) P = [[P[0][0] - 4, P[0][1]], [P[0][0] + 4, P[0][1]]]; let d = `M${P[0][0]},${P[0][1]}`; for (let k = 0; k < P.length - 1; k++) { const a = P[k - 1] || P[k], b = P[k], c = P[k + 1], e = P[k + 2] || c; d += ` C${b[0] + (c[0] - a[0]) / 6},${Math.min(Hh, b[1] + (c[1] - a[1]) / 6)} ${c[0] - (e[0] - b[0]) / 6},${Math.min(Hh, c[1] - (e[1] - b[1]) / 6)} ${c[0]},${c[1]}`; } return [d, P[0][0], P[P.length - 1][0]]; };
     const paths = runs.map(r => curve(r.map(p => [X(p.i), Y(cv(p))])));
     const stops = pts.map(p => { const col = p.g ? 'var(--gen-dot)' : 'var(--cityq)'; return `<stop offset="${p.i * 10 / W * 100}%" stop-color="${col}"/><stop offset="${(p.i + 1) * 10 / W * 100}%" stop-color="${col}"/>`; }).join('');
-    window.HC = { W, n, Y, X, cv, fr, by: Object.fromEntries(pts.map(p => [p.i, p])), dl, multi };
+    window.HC = { W, n, Y, X, cv, fr, cur: hasToday && lastP && lastP.k === n - 1 && lastP.h === curH ? lastP : null, by: Object.fromEntries(pts.map(p => [p.i, p])), dl, multi };
     const pkP = gpk && pts.includes(gpk) ? gpk : pts.filter(p => cv(p) === p.v).reduce((m, p) => p.v > m.v ? p : m, pts[0]), nowP = hasToday ? pts[pts.length - 1] : null;
     const vl = multi ? Array.from({ length: n * 2 - 1 }, (_, k) => k + 1).filter(k => n < 7 || k % 2 === 0).map(k => `<line x1="${k * 120}" x2="${k * 120}" y1="0" y2="${Hh}" class="${k % 2 ? 'hgv' : 'hgd'}"/>`).join('') : [3, 6, 9, 12, 15, 18, 21].map(h => `<line x1="${h * 10}" x2="${h * 10}" y1="0" y2="${Hh}" class="hgv"/>`).join('');
     const yl = `<div class="hyl">${Array.from({ length: Math.round(mx / stp) + 1 }, (_, k) => `<span style="top:${Y(k * stp)}%">${String(+(k * stp).toFixed(2)).replace('.', ',')}</span>`).join('')}</div>`;
