@@ -177,7 +177,7 @@ function ingest(it, now) {
     if (Array.isArray(it.voltage)) { const vv = it.voltage.map(Number).filter(Number.isFinite); av = [a, vv, ts]; }
     if (A.pkd !== dk) { A.pkd = dk; A.pkv = 0; } A.pkv = Math.max(A.pkv || 0, +it.power_kw || 0);
     { const hb = Math.floor(ts / 36e5) * 36e5, H = A.hh = A.hh || []; let L = H[H.length - 1]; if (!L || L[0] !== hb) { L = [hb, 0, 0, 0]; H.push(L); if (H.length > 1440) H.splice(0, H.length - 1440); }
-      L[k === 'g' ? 2 : 1] = +(L[k === 'g' ? 2 : 1] + delta).toFixed(4); L[3] = Math.max(L[3], +(+it.power_kw || 0).toFixed(2)); } // по годинах: [початок, місто, генератор, пік] за 60 днів
+      L[k === 'g' ? 2 : 1] = +(L[k === 'g' ? 2 : 1] + delta).toFixed(4); L[3] = Math.max(L[3], +(+it.power_kw || 0).toFixed(2)); if (db.mode === 'gen') L[4] = Math.max(L[4] || 0, +(+it.power_kw || 0).toFixed(2)); } // по годинах: [початок, місто, генератор, пік] за 60 днів
   } else return;
   db.lastIngest = now; touch(); setMode(effMode(now), now);
   if (av) vwatchApt(av[0], av[1], av[2]); // режим вже оновлено: джерело запису журналу = поточний режим
@@ -316,10 +316,12 @@ function state(aptQ) {
     if (isDemo) { const prof = [.32,.28,.26,.25,.27,.35,.62,.95,.88,.7,.62,.66,.78,.7,.64,.69,.85,1.2,1.55,1.68,1.5,1.18,.82,.5], OUT = [[[2, 6], [13, 17]], [[9, 13], [19, 22]], [[0, 4], [11, 15]], [[6, 10], [16, 20]], [[3, 7], [14, 18]], [[8, 16], [20, 22]], [[6, 10]]];
       days.forEach((d, di) => { const last = di === 6;
         for (let h = 0; h < 24; h++) { if (last && h > cur) break; const w = prof[h] * (0.82 + 0.34 * Math.abs(Math.sin(h * 7.3 + di * 3.1))) * (di === 5 || di === 6 ? 1 : 0.9 + 0.2 * Math.abs(Math.sin(di))), gen = OUT[di].some(([a, b]) => h >= a && h < b), v = +(last && h === cur ? w * (hnow(now) - cur) : w).toFixed(2);
-          out[d][h] = { c: gen ? 0 : v, g: gen ? v : 0, pk: +(w * 2.3 + .4).toFixed(1) }; } });
+          out[d][h] = { c: gen ? 0 : v, g: gen ? v : 0, pk: +(w * 2.3 + .4).toFixed(1), pg: gen ? +(w * 2.3 + .4).toFixed(1) : 0 }; } });
       return { days, d: out, demo: true }; }
-    for (const [t, c, g, pk] of A.hh || []) { const d = dstr(t); if (!out[d]) continue; const h = Math.floor(hnow(t)), z = out[d][h] || (out[d][h] = { c: 0, g: 0, pk: 0 }); z.c += c; z.g += g; z.pk = Math.max(z.pk, pk); }
-    return { days, d: out }; })();
+    for (const [t, c, g, pk, pg] of A.hh || []) { const d = dstr(t); if (!out[d]) continue; const h = Math.floor(hnow(t)), z = out[d][h] || (out[d][h] = { c: 0, g: 0, pk: 0 }); z.c += c; z.g += g; z.pk = Math.max(z.pk, pk); if (pg != null) z.pg = Math.max(z.pg || 0, pg); else if (c < 1e-3 && g > 0) z.pg = Math.max(z.pg || 0, pk); }
+    const t0 = mid(now - 6 * 864e5); let prevM = null; for (const e of db.events) { if (e.ts >= t0) break; if (e.mode === 'city' || e.mode === 'gen') prevM = e.mode; }
+    const ev = [...(prevM ? [{ ts: t0, m: prevM }] : []), ...db.events.filter(e => e.ts >= t0 && (e.mode === 'city' || e.mode === 'gen')).map(e => ({ ts: e.ts, m: e.mode }))];
+    return { days, d: out, ev, ms: days.map(d => mid(new Date(d + 'T12:00:00Z').getTime())) }; })();
   if (isDemo) { mlog = []; let e = A.gen0 + A.g - ((A.m[mk] || { g: 0 }).g), k = mk; for (const g of [212, 168, 141, 96, 74, 118, 131, 88, 102, 187, 236, 248, 205, 159, 126, 83, 61, 97, 112, 79, 94, 171, 219, 231]) { k = prevMk(k); mlog.push({ mk: k, g, c: 0, gs: +(e - g).toFixed(1), ge: +e.toFixed(1), demo: true }); e -= g; } }
   if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
