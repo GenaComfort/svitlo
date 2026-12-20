@@ -222,13 +222,13 @@ function aggHouse(now) {
 }
 function genMeterOut(now) { // лічильник моточасів на панелі генератора: введене значення + моточаси за датчиками після введення
   const m = db.genMeter; if (!m) return null; const add = hoursIn(m.ts, now).gen / 60;
-  return { v: m.v, ts: m.ts, cur: Math.round(m.v + add), now: Math.round((m.v + add) * 10) / 10, add: Math.round(add * 10) / 10 };
+  return { v: m.v, ts: m.ts, cur: Math.round(m.v + add), now: Math.round((m.v + add) * 10) / 10, min: Math.round((m.v + add) * 60), addMin: Math.round(add * 60), add: Math.round(add * 10) / 10 };
 }
 const fuelCfg = () => { const c = db.refuelCfg || {}; const tank = Math.min(100, Math.max(1, +c.tank || 10)), warn = Math.min(tank, Math.max(0.5, +c.warn || 9)); return { tank, warn, apts: Array.isArray(c.apts) ? c.apts : [] }; };
 function fuelOut(now) { // заправка: бак вистачає на N годин роботи генератора; рахуємо моточаси після позначки «заправлено»
   const r = db.refuel, c = fuelCfg(); if (!r) return { has: false, tank: c.tank, warn: c.warn, apts: c.apts };
   const run = Math.round((r.base || 0) + hoursIn(r.ts, now).gen), left = Math.max(0, Math.round(c.tank * 60 - run)), toWarn = Math.max(0, Math.round(c.warn * 60 - run));
-  return { has: true, ts: r.ts, moto: r.moto, base: r.base || 0, run, left, toWarn, tank: c.tank, warn: c.warn, apts: c.apts, w: !!r.w, c: !!r.c };
+  return { has: true, ts: r.ts, moto: r.moto, motoMin: r.motoMin, base: r.base || 0, run, left, toWarn, tank: c.tank, warn: c.warn, apts: c.apts, w: !!r.w, c: !!r.c };
 }
 function fuelFor(aptQ, now) { // що бачить квартира: чергова (duty) — банер і кнопка «Заправлено»; решта — лише години
   const f = fuelOut(now), demo = DEMO_ON && aptQ === DEMO_ID, duty = demo || (!!aptQ && f.apts.includes(aptQ));
@@ -615,7 +615,7 @@ async function handle(req, res) {
     if (!who) return send(res, 401, { error: 'login' });
     if (who === DEMO_ID) return send(res, 200, { ok: true, demo: true });
     if (who !== 'admin' && !fuelCfg().apts.includes(who)) return send(res, 403, { error: 'not duty' });
-    db.refuel = { ts: now, base: 0, w: 0, c: 0, moto: (genMeterOut(now) || {}).now, by: who === 'admin' ? 'admin' : who }; addFeed('⛽ Генератор заправлено', who === 'admin' ? 'Відмітив адміністратор.' : 'Відмітила кв. ' + who + '.'); if (who !== 'admin') ownSend('⛽ Генератор заправлено', 'Відмітила кв. ' + who + '. Відлік до наступної заправки почато.', { tag: 'fuel' }); touch();
+    db.refuel = { ts: now, base: 0, w: 0, c: 0, motoMin: (genMeterOut(now) || {}).min, by: who === 'admin' ? 'admin' : who }; addFeed('⛽ Генератор заправлено', who === 'admin' ? 'Відмітив адміністратор.' : 'Відмітила кв. ' + who + '.'); if (who !== 'admin') ownSend('⛽ Генератор заправлено', 'Відмітила кв. ' + who + '. Відлік до наступної заправки почато.', { tag: 'fuel' }); touch();
     return send(res, 200, { ok: true });
   }
   if (p === '/api/push/key' && M === 'GET') return send(res, 200, { key: vapid().pub });
@@ -718,7 +718,7 @@ async function handle(req, res) {
       if (d.cfg) { const tank = Math.round(+d.cfg.tank * 10) / 10, warn = Math.round(+d.cfg.warn * 10) / 10; if (!(tank >= 1 && tank <= 100) || !(warn >= 0.5 && warn <= tank)) return send(res, 400, { error: 'Попередження має бути не більше, ніж запас бака' }); const apts = String(d.cfg.apts || '').split(/[,;\s]+/).map(x => x.trim()).filter(Boolean).slice(0, 60); db.refuelCfg = { tank, warn, apts }; if (db.refuel) { const f = fuelOut(now); db.refuel.w = f.run >= warn * 60 ? 1 : 0; db.refuel.c = f.run >= tank * 60 ? 1 : 0; } touch(); return send(res, 200, { ok: true, fuel: fuelOut(now) }); }
       if (d.clear) { delete db.refuel; touch(); return send(res, 200, { ok: true, fuel: fuelOut(now) }); }
       const used = Math.round((+d.used || 0) * 60); if (!(used >= 0 && used <= 100 * 60)) return send(res, 400, { error: 'Некоректні години' });
-      db.refuel = { ts: now, base: used, w: 0, c: 0, moto: (genMeterOut(now) || {}).now }; addFeed('⛽ Генератор заправлено', 'Відлік до наступної заправки почато заново.'); touch(); return send(res, 200, { ok: true, fuel: fuelOut(now) });
+      db.refuel = { ts: now, base: used, w: 0, c: 0, motoMin: (genMeterOut(now) || {}).min }; addFeed('⛽ Генератор заправлено', 'Відлік до наступної заправки почато заново.'); touch(); return send(res, 200, { ok: true, fuel: fuelOut(now) });
     }
     if (p === '/api/admin/genmeter' && M === 'POST') {
       const d = await json(req, 1e4), v = Math.round(+d.v * 10) / 10; if (!Number.isFinite(v) || v < 0 || v > 1e6) return send(res, 400, { error: 'Некоректне значення' });
