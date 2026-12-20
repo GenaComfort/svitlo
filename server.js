@@ -619,8 +619,7 @@ async function handle(req, res) {
   }
   if (p === '/api/push/key' && M === 'GET') return send(res, 200, { key: vapid().pub });
   if (p.startsWith('/api/push/') && M === 'POST') {
-    const me = chkTok(ck.apt, 'apt'); if (!me && !isAdm()) return send(res, 401, { error: 'login' });
-    const b = await json(req);
+    const me = chkTok(ck.apt, 'apt'), b = await json(req); if (!me && !isAdm() && b.apt !== GUEST) return send(res, 401, { error: 'login' });
     if (p === '/api/push/sub') { const s = b.sub || {}, k = s.keys || {}; if (!/^https:\/\//.test(s.endpoint || '') || !k.p256dh || !k.auth) return send(res, 400, { error: 'bad sub' });
       const old = db.subs[s.endpoint] || {}; db.subs[s.endpoint] = { ...old, ep: s.endpoint, p256dh: k.p256dh, auth: k.auth, apt: me || String(b.apt || ''), ts: Date.now() }; touch(); save(); return send(res, 200, { ok: true }); }
     if (p === '/api/push/prefs') { const s = db.subs[b.endpoint]; if (!s || (me && s.apt !== me)) return send(res, 404, { error: 'no sub' }); if (b.prefs && typeof b.prefs === 'object') { s.prefs = {}; for (const k of Object.keys(PUSH_KINDS)) s.prefs[k] = b.prefs[k] !== false; touch(); save(); } if (b.quiet && typeof b.quiet === 'object') { const hh = x => Math.min(23, Math.max(0, parseInt(x, 10) || 0)); s.quiet = { on: !!b.quiet.on, from: hh(b.quiet.from), to: hh(b.quiet.to) }; touch(); save(); } return send(res, 200, { quiet: s.quiet || { on: false, from: 23, to: 8 }, prefs: Object.fromEntries(Object.keys(PUSH_KINDS).map(k => [k, !s.prefs || s.prefs[k] !== false])), kinds: PUSH_KINDS }); }
@@ -638,6 +637,7 @@ async function handle(req, res) {
   if (p === '/api/apts' && M === 'GET') return send(res, 200, { apts: Object.keys(db.apts).sort(cmpA).concat(DEMO_ON ? [DEMO_ID, DEMO2] : []) });
   if (p === '/api/state' && M === 'GET') {
     const me = chkTok(ck.apt, 'apt'), adm = isAdm();
+    if (!me && u.searchParams.get('apt') === GUEST) { const st = state(null); for (const k of ['apts', 'house', 'fuel', 'mlog', 'hrs', 'sess', 'voltage', 'pf_apt']) delete st[k]; st.apts = []; st.me = null; st.guest = true; st.nogen = true; return send(res, 200, st); }
     if (!me && !adm) return send(res, 401, { error: 'login' });
     const q = me || u.searchParams.get('apt'), d2 = DEMO_ON && q === DEMO2, st = state(d2 ? DEMO_ID : q); st.me = me || null; st.admin = adm; st.nogen = isNoGen(q); if (d2) { st.demo2 = true; st.apts = st.apts.map(x => x.a === DEMO_ID ? { ...x, a: DEMO2 } : x); } return send(res, 200, st);
   }
@@ -904,7 +904,8 @@ async function autoSched() {
 
 // ---------- демо-квартира 0/0: симуляція, ніде не враховується ----------
 const DEMO_ID = '0/0', DEMO_ON = E.DEMO_APT !== '0', DEMO2 = '0/1'; // 0/1 — демо квартири без генератора
-function isNoGen(a) { return (DEMO_ON && a === DEMO2) || !!(a && db.apts[a] && db.apts[a].nogen); }
+const GUEST = 'info'; // режим перегляду без квартири: лише світло, графік, сповіщення
+function isNoGen(a) { return a === GUEST || (DEMO_ON && a === DEMO2) || !!(a && db.apts[a] && db.apts[a].nogen); }
 function dPow(ts) { const h = hnow(ts), b = 0.32 + 1.1 * Math.exp(-((h - 8) ** 2) / 3) + 2.4 * Math.exp(-((h - 19.5) ** 2) / 4) + 0.6 * Math.exp(-((h - 13) ** 2) / 5);
   return Math.max(0.12, +(0.6 * b * (1 + 0.18 * Math.sin(ts / 37e3) + 0.1 * Math.sin(ts / 9e3 + 1) + 0.06 * Math.sin(ts / 2.3e3))).toFixed(3)); }
 function segMode(ts) { const sg = db.sched.days[dstr(ts)], h = hnow(ts); return sg && sg.some(q => q[0] <= h && h < q[1]) ? 'gen' : 'city'; }

@@ -44,7 +44,7 @@ const flowAnim = (m, kw) => { const on = (m === 'city' || m === 'gen') && kw > 0
   return `<svg class="flow" viewBox="0 0 116 32" width="116" height="32" aria-hidden="true" style="color:${on ? col : 'var(--mu)'};--fc:${col}"><g class="fi">${src}</g><line x1="30" y1="16" x2="86" y2="16" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 4" stroke-linecap="round" opacity="${on ? .45 : .3}"/>${dots}<g class="fi" transform="translate(90 0)"><g transform="translate(0 4)"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P.home}</svg></g></g></svg>`; };
 const chev = `<span class="chev">${I('chev', 18)}</span>`;
 const aptRow = () => (S.st && S.apt ? S.st.apts.find(x => x.a === S.apt) : null);
-const sub = () => `Квартира ${esc(S.apt)} · ` + (S.st && S.st.me ? '<a class="lnk" href="#" data-a="out">вийти</a>' : '<a class="lnk" href="#" data-a="chg">змінити</a>');
+const sub = () => S.apt === 'info' ? 'Режим перегляду · <a class="lnk" href="#" data-a="gout">увійти в квартиру</a>' : `Квартира ${esc(S.apt)} · ` + (S.st && S.st.me ? '<a class="lnk" href="#" data-a="out">вийти</a>' : '<a class="lnk" href="#" data-a="chg">змінити</a>');
 function nxt() {
   const s = S.st, n = nowH(), td = s.sched.today, tm = s.sched.tomorrow;
   if (s.mode === 'city') {
@@ -67,7 +67,8 @@ function statusCard() {
 function loginScr() {
   return head('Світло', 'Вхід до вашої квартири') + (S.list.length
     ? `<section class="c"><label class="sel"><span class="cap" style="font-size:12.5px">Квартира</span><select id="lapt" aria-label="Квартира"><option value="">— оберіть —</option>${S.list.map(x => `<option value="${esc(x)}"${x === S.lsel ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label><p class="cap" style="margin:10px 0">Введіть PIN-код вашої квартири. Його видає адміністратор.</p><input id="lpin" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="PIN-код" aria-label="PIN-код">${S.pinErr ? '<p class="err">Невірна квартира або PIN-код</p>' : ''}<div style="margin-top:10px"><button class="btn" data-a="lgo">Увійти</button></div></section>`
-    : '<div class="note">Квартири ще не додані. Зверніться до адміністратора.</div>');
+    : '<div class="note">Квартири ще не додані. Зверніться до адміністратора.</div>') +
+    `<section class="c" style="margin-top:14px"><b style="font-size:15px">Немає PIN-коду?</b><p class="cap" style="margin:6px 0 10px">Можна дивитися, чи є світло в будинку, графік відключень і отримувати сповіщення — без входу в квартиру.</p><button class="btn alt" data-a="guest" style="width:100%">Переглядати без квартири</button></section>`;
 }
 const loading = () => head('Світло', S.err ? 'Не вдалося завантажити дані' : 'Завантаження…');
 function pick() {
@@ -81,7 +82,7 @@ function pick() {
 function homeNg() { // квартира без генератора: лише світло є/немає, графік, години, сповіщення
   const s = S.st; if (!s) return loading(); const H = s.hours.day, W = s.hours.week;
   const t = (l, v, col, ic) => `<section class="c mini"><div class="ch" style="--ic:${col}">${I(ic, 17)}<span class="cap" style="font-size:12.5px">${l}</span></div><div class="n" style="font-size:24px;font-weight:800">${dur(v)}</div></section>`;
-  return head('Моя квартира', sub()) + (s.demo2 ? '<div class="note" style="margin:10px 0">Демо-акаунт 0/1: так бачать квартири, не підключені до генератора.</div>' : '') + statusCard() +
+  return head(s.guest ? 'Світло в будинку' : 'Моя квартира', sub()) + (s.demo2 ? '<div class="note" style="margin:10px 0">Демо-акаунт 0/1: так бачать квартири, не підключені до генератора.</div>' : '') + statusCard() +
     '<div class="cap" style="margin:14px 2px 6px;font-weight:700">Сьогодні</div><div class="two">' + t('Світло є', H.city, 'var(--ok-dot)', 'pylon') + t('Світла немає', H.gen, 'var(--red,#C42F27)', 'pylon') + '</div>' +
     '<div class="cap" style="margin:14px 2px 6px;font-weight:700">За тиждень</div><div class="two">' + t('Світло є', W.city, 'var(--ok-dot)', 'pylon') + t('Світла немає', W.gen, 'var(--red,#C42F27)', 'pylon') + '</div>' +
     '<a class="c" href="#stats" style="display:flex;align-items:center;justify-content:space-between;margin-top:10px"><span>Графік і факт, відключення, події</span>' + I('chev', 18) + '</a>' + pushCard();
@@ -459,9 +460,9 @@ const hOpts = sel => Array.from({ length: 24 }, (_, h) => `<option value="${h}"$
 function presetBtns() { const ks = Object.keys(PS.kinds), all = ks.every(k => PS.prefs[k]), lt = ks.every(k => PS.prefs[k] === (k === 'mode'));
   return `<div class="btns" style="margin:6px 0 4px"><button class="btn${all ? '' : ' alt'}" data-a="ppall">Усі</button><button class="btn${lt ? '' : ' alt'}" data-a="pplight">Лише світло зникло / з’явилося</button></div>`; }
 function quietBox() { const q = PS.quiet || {}; return `<div class="prf" style="flex-wrap:wrap"><label style="display:flex;align-items:center;gap:10px;flex:1 1 100%"><input type="checkbox" data-pq="on"${q.on ? ' checked' : ''}><span>Не турбувати вночі (без сповіщень)</span></label><span class="cap" style="flex:1 1 100%">Поки вимкнено, події все одно зберігаються в «Останніх подіях».</span><span class="cap">з</span><select data-pq="from">${hOpts(q.from)}</select><span class="cap">до</span><select data-pq="to">${hOpts(q.to)}</select></div>`; }
-async function pushPrefs(set, quiet) { if (!PS.sub) return; try { const r = await (await fetch('/api/push/prefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint, prefs: set, quiet }) })).json(); if (r.prefs) { PS.prefs = r.prefs; PS.kinds = r.kinds; } if (r.quiet) PS.quiet = r.quiet; } catch (_) {} render(); }
-async function pushOff() { try { if (PS.sub) { await fetch('/api/push/unsub', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint }) }); await PS.sub.unsubscribe(); } } catch (_) {} PS.sub = null; PS.msg = 'Сповіщення вимкнено.'; render(); }
-async function pushTest(delay, all) { PS.msg = all ? 'Згорніть застосунок: через ' + delay + ' с прийде серія з усіх типів сповіщень (по одному кожні 2–3 с).' : delay ? 'Згорніть застосунок: сповіщення прийде через ' + delay + ' с.' : 'Надсилаю…'; render(); try { const r = await (await fetch('/api/push/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint, delay: delay || 0, all: !!all }) })).json(); if (r.delayed) return; PS.msg = r.ok ? 'Надіслано. Сповіщення має з’явитися за кілька секунд.' : 'Не вдалося надіслати: ' + (r.r && r.r[0] || r.error || ''); } catch (e) { PS.msg = 'Помилка мережі.'; } render(); }
+async function pushPrefs(set, quiet) { if (!PS.sub) return; try { const r = await (await fetch('/api/push/prefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint, prefs: set, quiet, apt: S.apt }) })).json(); if (r.prefs) { PS.prefs = r.prefs; PS.kinds = r.kinds; } if (r.quiet) PS.quiet = r.quiet; } catch (_) {} render(); }
+async function pushOff() { try { if (PS.sub) { await fetch('/api/push/unsub', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint, apt: S.apt }) }); await PS.sub.unsubscribe(); } } catch (_) {} PS.sub = null; PS.msg = 'Сповіщення вимкнено.'; render(); }
+async function pushTest(delay, all) { PS.msg = all ? 'Згорніть застосунок: через ' + delay + ' с прийде серія з усіх типів сповіщень (по одному кожні 2–3 с).' : delay ? 'Згорніть застосунок: сповіщення прийде через ' + delay + ' с.' : 'Надсилаю…'; render(); try { const r = await (await fetch('/api/push/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: PS.sub.endpoint, delay: delay || 0, all: !!all, apt: S.apt }) })).json(); if (r.delayed) return; PS.msg = r.ok ? 'Надіслано. Сповіщення має з’явитися за кілька секунд.' : 'Не вдалося надіслати: ' + (r.r && r.r[0] || r.error || ''); } catch (e) { PS.msg = 'Помилка мережі.'; } render(); }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
@@ -477,6 +478,8 @@ document.addEventListener('click', e => {
   else if (a === 'pin') pinGo();
   else if (a === 'lgo') loginGo();
   else if (a === 'chg') { e.preventDefault(); S.apt = null; S.finS = 'idle'; try { localStorage.removeItem('apt'); } catch (_) {} render(); }
+  else if (a === 'gout') { e.preventDefault(); S.apt = null; S.auth = false; S.st = null; try { localStorage.removeItem('apt'); } catch (_) {} load(); }
+  else if (a === 'guest') { e.preventDefault(); S.apt = 'info'; try { localStorage.setItem('apt', 'info'); } catch (_) {} load(); }
   else if (a === 'out') { e.preventDefault(); fetch('/api/logout', { method: 'POST' }).then(() => { S.finS = 'idle'; S.apt = null; S.fin = null; try { localStorage.removeItem('apt'); } catch (_) {} load(); }); }
 });
 document.addEventListener('change', e => { if (e.target.id === 'apt' && e.target.value) { S.apt = e.target.value; S.finS = 'idle'; try { localStorage.setItem('apt', S.apt); } catch (_) {} load(); } });
