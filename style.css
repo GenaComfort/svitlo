@@ -230,3 +230,4 @@ body[data-mode=off]{--sb:#FCE4E1;--sc:#B3261E;--sd:#E5483D;--ac:#FF8A80;--tint:l
 .lamp.on .lgb{background:#fff;border:1px solid #e4e8df;color:#1f6b4b}.lamp.off .lgb{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#EDEFEA}
 .lnote{display:flex!important;align-items:center;gap:8px;text-align:center}.lnote>span{flex:1}.lnote svg{flex:none;opacity:.55}
 .bx .bcap{font-size:12.5px;font-weight:500;color:#6b776f}
+.hsd{grid-template-columns:auto 1fr auto;align-items:center}.hs2{display:flex;flex-direction:column;gap:3px}.hs2>span{display:flex;align-items:center;gap:6px;white-space:nowrap}.hs2 .dt{width:7px;height:7px;flex:none}
