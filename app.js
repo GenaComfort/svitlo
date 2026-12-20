@@ -79,13 +79,62 @@ function pick() {
 }
 
 // ---------- вкладки ----------
-function homeNg() { // квартира без генератора: лише світло є/немає, графік, години, сповіщення
-  const s = S.st; if (!s) return loading(); const H = s.hours.day, W = s.hours.week;
-  const t = (l, v, col, ic) => `<section class="c mini"><div class="ch" style="--ic:${col}">${I(ic, 17)}<span class="cap" style="font-size:12.5px">${l}</span></div><div class="n" style="font-size:24px;font-weight:800">${dur(v)}</div></section>`;
-  return head(s.guest ? 'Світло в будинку' : 'Моя квартира', sub()) + (s.demo2 ? '<div class="note" style="margin:10px 0">Демо-акаунт 0/1: так бачать квартири, не підключені до генератора.</div>' : '') + statusCard() +
-    '<div class="cap" style="margin:14px 2px 6px;font-weight:700">Сьогодні</div><div class="two">' + t('Світло є', H.city, 'var(--ok-dot)', 'pylon') + t('Світла немає', H.gen, 'var(--red,#C42F27)', 'pylon') + '</div>' +
-    '<div class="cap" style="margin:14px 2px 6px;font-weight:700">За тиждень</div><div class="two">' + t('Світло є', W.city, 'var(--ok-dot)', 'pylon') + t('Світла немає', W.gen, 'var(--red,#C42F27)', 'pylon') + '</div>' +
-    '<a class="c" href="#stats" style="display:flex;align-items:center;justify-content:space-between;margin-top:10px"><span>Графік і факт, відключення, події</span>' + I('chev', 18) + '</a>' + pushCard();
+// ---------- режим без генератора / перегляду: «лампа», день на шкалі, далі за графіком ----------
+const hmS = h => t2(((h % 24) + 24) % 24) === '00:00' && h >= 24 ? '24:00' : t2(((h % 24) + 24) % 24);
+function tlBars(plan, fact, up, nowH) { // дві смуги: графік (план) і факт; up — до якої години є факт; nowH — лінія «зараз»
+  const P = (plan || []).slice().sort((a, b) => a[0] - b[0]), pl = []; let c = 0; for (const z of P) { if (z[0] > c) pl.push([c, z[0], 'Gs']); pl.push([Math.max(c, z[0]), z[1], 'Rs']); c = Math.max(c, z[1]); } if (c < 24) pl.push([c, 24, 'Gs']);
+  const fa = [], F = (fact || []).slice().sort((a, b) => a[0] - b[0]); let k = 0; for (const z of F) { if (z[0] > k + .01) fa.push([k, z[0], 'F']); fa.push([z[0], z[1], z[2] === 'c' ? 'G' : 'R']); k = Math.max(k, z[1]); } if (k < 24) fa.push([k, 24, 'F']);
+  const row = (l, a) => `<div class="tlr"><span class="l">${l}</span><div class="tbar">${a.map(([x, y, cl]) => y > x ? `<b class="${cl}" style="width:${((y - x) / 24 * 100).toFixed(3)}%"></b>` : '').join('')}</div></div>`;
+  return `<div class="tlw">${plan ? row('Графік', pl) : ''}${row('Факт', fa)}${nowH != null ? `<div class="tnow" style="left:calc(56px + (100% - 56px) * ${(nowH / 24).toFixed(4)})"><span>${t2(nowH)}</span></div>` : ''}<div class="tax"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>`;
+}
+const tlLeg = () => '<div class="tleg"><span><i style="background:#5BBF8E"></i>світло</span><span><i style="background:#E58E84"></i>без світла</span><span><i style="background:#E3E6DF"></i>ще попереду / немає даних</span></div>';
+const cmpPl = d => { if (!d || !d.plan || d.demo) return ''; const fl = d.fc, pl = Math.round(d.up * 60) - d.pOutU, df = fl - pl; if (Math.abs(df) < 5) return '<div class="tcmp cg">Світло як за графіком</div>'; return `<div class="tcmp ${df > 0 ? 'cg' : 'cr'}">${df > 0 ? '+' : '−'}${dur(Math.abs(df))} світла ${df > 0 ? 'більше' : 'менше'}, ніж за графіком</div>`; };
+function homeNg() {
+  const s = S.st; if (!s) return loading(); const m = s.mode, n = nowH(), td = s.sched.today, tm = s.sched.tomorrow, on = m === 'city', off = m === 'gen' || m === 'off', H = s.hours.day;
+  // плашка графіка в «лампі»
+  let nb = '', ns = '';
+  if (on) { const c = td && td.segs.find(q => q[0] <= n && n < q[1]), x = td && td.segs.find(q => q[0] > n);
+    if (c) { nb = `За графіком вимкнення ${t2(c[0])}–${hmS(c[1])}`; ns = 'світло поки є' + (x ? ` · далі ${t2(x[0])}–${hmS(x[1])}` : ''); }
+    else if (x) { nb = `За графіком вимкнення о ${t2(x[0])}`; ns = `через ${du(x[0] - n)}`; }
+    else if (tm && tm.segs.length) { nb = `Завтра вимкнення о ${t2(tm.segs[0][0])}`; ns = 'сьогодні за графіком більше відключень немає'; }
+    else if (td) { nb = 'Сьогодні відключень за графіком більше немає'; ns = 'графік на завтра ще не опубліковано'; }
+    else nb = 'Графік ще не опубліковано'; }
+  else if (off) { const x = td && td.segs.find(q => q[0] <= n && n < q[1]);
+    if (x) { let e = x[1]; if (e >= 24 && tm && tm.segs.length && tm.segs[0][0] === 0) e = 24 + tm.segs[0][1]; nb = `За графіком світло о ${t2(e % 24)}`; ns = `через ${du(e - n)}`; }
+    else { nb = 'Позапланове відключення'; ns = 'за графіком зараз світло мало бути'; } }
+  const st = m === 'unknown' ? 'датчик не передає дані' : `з ${hm(s.since)} · вже ${dur((nowTs() - s.since) / 6e4)}`;
+  const hasObs = !!s.obs;
+  const lamp = `<section class="lamp ${off ? 'off' : 'on'}"><div class="bulb"><span>💡</span></div><div class="lbig">${on ? 'Світло є' : off ? 'Світла немає' : 'Немає даних'}</div><div class="lsub">${st}</div>
+${nb ? `<button class="lnote" data-a="dlg"><b>${nb}</b>${ns ? `<small>${ns}</small>` : ''}</button>` : ''}
+${hasObs ? `<div class="ltot"><span class="t">Сьогодні</span><span class="pg">${dur(H.city)} зі світлом</span><span class="pr">${dur(H.gen)} без світла</span></div>` : ''}</section>`;
+  // день на шкалі
+  const d0 = (s.pf || [])[0], real = d0 && !d0.demo;
+  const day = `<section class="c"><div class="row2"><span class="h3">Сьогодні, ${esc(s.sched.todayLabel || '')}</span><span class="cap">черга ${esc(s.sched.group || '')}</span></div>${real ? tlBars(d0.plan, d0.fact, d0.up, n) + tlLeg() + cmpPl(d0) : (td ? tlBars(td.segs, [], 0, n) + '<div class="cap" style="margin-top:8px">Фактичні дані з’являться, щойно датчик почне передавати.</div>' : '<div class="nodat"><b>Даних ще немає</b>Графік і фактичні дані з’являться тут</div>')}</section>`;
+  // далі за графіком
+  const rows = []; if (td) for (const q of td.segs) { if (q[1] <= n) continue; if (q[0] <= n) rows.push(`<div class="nli nowr"><i class="dt dr"></i>Зараз без світла до ${hmS(q[1])}<em>ще ${du(q[1] - n)}</em></div>`); else rows.push(`<div class="nli"><i class="dt dr"></i>${t2(q[0])}–${hmS(q[1])}<em>без світла · через ${du(q[0] - n)}</em></div>`); }
+  const nxtC = `<section class="c"><span class="h3">Далі за графіком</span>${rows.join('') || (td ? '<div class="nli"><i class="dt dg"></i>Сьогодні відключень більше немає</div>' : '')}<div class="nli"><b style="font-size:13.5px">Завтра${s.sched.tomorrowLabel ? ', ' + esc(s.sched.tomorrowLabel) : ''}</b><em>${tm ? (tm.segs.length ? tm.segs.map(q => t2(q[0]) + '–' + hmS(q[1])).join(' · ') : 'без відключень') : 'графік ще не опубліковано'}</em></div></section>`;
+  // тиждень
+  const L = (s.ldays || []), obsD = s.obs ? new Date(s.obs).toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' }) : null, mx = 1440;
+  const wk = `<section class="c"><div class="row2"><span class="h3">За тиждень</span><span class="cap">години</span></div>${hasObs ? `<div class="wkb">${L.map(d => { const na = !obsD || d.d < obsD; return `<div>${na ? '<span class="na"></span>' : `<s style="height:${(d.g / mx * 100).toFixed(1)}%"></s><i style="height:${(d.c / mx * 100).toFixed(1)}%"></i>`}<em>${DWU[new Date(d.d + 'T12:00:00').getDay()]}</em></div>`; }).join('')}</div>${tlLeg().replace('ще попереду / немає даних', 'даних ще немає')}` : '<div class="nodat"><b>Даних ще немає</b>Статистика з’явиться, коли датчик пропрацює хоча б добу</div>'}</section>`;
+  return `<div class="ngtop"><b>${s.guest ? 'Світло Комфорт' : 'Квартира ' + esc(S.apt)}</b>${s.guest ? '<a class="lnk" href="#" data-a="gout">увійти в квартиру</a>' : (s.me ? '<a class="lnk" href="#" data-a="out">вийти</a>' : '<a class="lnk" href="#" data-a="chg">змінити</a>')}</div>` +
+    (s.demo2 ? '<div class="note" style="margin:0 0 10px">Демо-акаунт 0/1: так бачать квартири, не підключені до генератора.</div>' : '') +
+    lamp + day + nxtC + wk + '<a class="c nglink" href="#stats"><span>Статистика: графік і факт, відключення, події</span>' + I('chev', 18) + '</a>' + pushCard();
+}
+function statsNg() {
+  const s = S.st; if (!s) return loading(); const p = S.per || 'day', P = { day: 'День', week: 'Тиждень', month: 'Місяць', year: 'Рік' }, H = s.hours[p] || { city: 0, gen: 0 }, tot = H.city + H.gen, hasObs = !!s.obs;
+  const pct = v => tot ? Math.round(v / tot * 100) : 0, O = s.outs.demo ? null : s.outs[p];
+  const box = (cl, k, v, extra) => `<div class="bx ${cl}"><div class="k">${k}</div><div class="n">${hasObs ? dur(v) : '—'}</div>${extra}</div>`;
+  const days = p === 'day' ? 0 : Math.max(1, Math.round((nowTs() - Math.max(s.obs || 0, nowTs() - { week: 7, month: 31, year: 365 }[p] * 864e5)) / 864e5));
+  const boxes = `<div class="two2">${box('bg', 'Світло є', H.city, p === 'day' ? `<div class="pb"><i style="width:${pct(H.city)}%;background:#1E9E63"></i></div><div class="cap">${pct(H.city)}% сьогоднішнього часу</div>` : `<div class="cap">за ${days} ${days === 1 ? 'добу' : days < 5 ? 'доби' : 'діб'} спостережень</div>`)}${box('br', 'Світла немає', H.gen, p === 'day' ? `<div class="pb"><i style="width:${pct(H.gen)}%;background:#C42F27"></i></div><div class="cap">${pct(H.gen)}%</div>` : `<div class="cap">${O ? O.n + ' відключ.' : ''}</div>`)}</div>`;
+  const outC = `<section class="c"><span class="h3">Відключення</span>${O && hasObs ? `<div class="st4"><div><span class="cap">Кількість</span><b>${O.n}</b></div><div><span class="cap">Середня тривалість</span><b>${O.n ? dur(O.avg) : '—'}</b></div><div><span class="cap">Найдовше без світла</span><b>${O.mxO ? dur(O.mxO) : '—'}</b></div><div><span class="cap">Найдовше зі світлом</span><b>${O.mxL ? dur(O.mxL) : '—'}</b></div></div>` : '<div class="nodat"><b>Даних ще немає</b>З’являться після першого відключення</div>'}</section>`;
+  const pfC = (s.pf || []).filter(d => !d.demo).map((d, i) => { const obsH = s.obs && i === 1 ? Math.max(0, (s.obs - (nowTs() - nowH() * 36e5 - 864e5)) / 36e5) : 0;
+    return `<div class="dh2"><b>${esc(d.label)}, ${esc(d.date.slice(8) + '.' + d.date.slice(5, 7))}</b><span class="cap">${i === 0 ? 'станом на ' + t2(nowH()) : obsH > .1 && obsH < 24 ? 'з ' + t2(obsH) + ' — початок спостережень' : ''}</span></div>${tlBars(d.plan, d.fact, d.up, null)}${cmpPl(d)}`; }).join('');
+  const pf = `<section class="c"><span class="h3">Графік і факт</span>${pfC ? pfC + tlLeg().replace('ще попереду / немає даних', 'немає даних') : '<div class="nodat"><b>Даних ще немає</b>З’являться, щойно датчик почне передавати</div>'}</section>`;
+  const L = s.ldays || [], obsD = s.obs ? new Date(s.obs).toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' }) : null;
+  const wk = p === 'week' ? `<section class="c"><div class="row2"><span class="h3">По днях</span><span class="cap">години</span></div><div class="wkb">${L.map(d => { const na = !obsD || d.d < obsD; return `<div>${na ? '<span class="na"></span>' : `<s style="height:${(d.g / 1440 * 100).toFixed(1)}%"></s><i style="height:${(d.c / 1440 * 100).toFixed(1)}%"></i>`}<em>${DWU[new Date(d.d + 'T12:00:00').getDay()]}</em></div>`; }).join('')}</div>${tlLeg().replace('ще попереду / немає даних', 'даних ще немає')}</section>` : '';
+  const fd = (s.feed || []).filter(e => !/генератор|заправ|розрахун|баланс|паливо|напруг|⛽|🧾/i.test(e.t)).slice(0, 8);
+  const ev = `<section class="c"><span class="h3">Останні події</span>${fd.length ? fd.map(e => { const t = String(e.t || ''), ic = /з’явил|з'явил|🟢/.test(t) ? ['🟢', '#E3F4EA'] : /зникло|🔴/.test(t) ? ['🔴', '#FBE3E0'] : ['📅', '#EEF0EA']; return `<div class="evr"><span class="ic" style="background:${ic[1]}">${ic[0]}</span><div><b>${esc(t.replace(/^[🟢🔴📅]\s*/u, ''))}</b><small>${esc(String(e.b || '').replace('Працює генератор. ', 'Світла немає. ').replace('Працює генератор • ', '').replace('Міська мережа. ', '').replace('Міська мережа • ', ''))}</small></div><em>${new Date(e.ts).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Kyiv' })}</em></div>`; }).join('') : '<div class="nodat"><b>Подій ще не було</b></div>'}</section>`;
+  return head('Статистика', 'Світло в будинку · черга ' + esc(s.sched.group || '')) + `<div class="seg">${Object.keys(P).map(k => `<button class="${p === k ? 'on' : ''}" data-a="per" data-v="${k}">${P[k]}</button>`).join('')}</div>` + boxes + outC + pf + wk + ev;
 }
 function home() {
   const s = S.st; if (!s) return loading();
@@ -385,8 +434,8 @@ function render() {
   document.body.dataset.mode = S.st && S.st.mode === 'gen' ? (S.st.nogen ? 'off' : 'gen') : 'city';
   if (!S.auth) { $('app').innerHTML = loginScr(); $('nav').innerHTML = ''; return; }
   if (S.st && S.st.nogen && S.view !== 'home' && S.view !== 'stats') S.view = 'home';
-  $('app').innerHTML = linkBar() + (S.st && S.st.nogen ? '' : fuelBar()) + ({ home: S.st && S.st.nogen ? homeNg : home, all, sys, stats, fin })[S.view]();
-  $('nav').innerHTML = '<div>' + Object.keys(TN).filter(k => !(S.st && S.st.nogen) || k === 'home' || k === 'stats').map(k => `<button class="tab${k === S.view ? ' on' : ''}" data-a="tab" data-v="${k}"${k === S.view ? ' aria-current="page"' : ''}>${I(k, 22)}${TN[k]}</button>`).join('') + '</div>';
+  $('app').innerHTML = linkBar() + (S.st && S.st.nogen ? '' : fuelBar()) + ({ home: S.st && S.st.nogen ? homeNg : home, all, sys, stats: S.st && S.st.nogen ? statsNg : stats, fin })[S.view]();
+  $('nav').innerHTML = '<div>' + Object.keys(TN).filter(k => !(S.st && S.st.nogen) || k === 'home' || k === 'stats').map(k => `<button class="tab${k === S.view ? ' on' : ''}" data-a="tab" data-v="${k}"${k === S.view ? ' aria-current="page"' : ''}>${I(k, 22)}${k === 'home' && S.st && S.st.nogen ? 'Головна' : TN[k]}</button>`).join('') + '</div>';
   tick(); if (dlg.open) openDlg();
 }
 function softRender() { const t = document.activeElement && document.activeElement.tagName; if (t === 'INPUT' || t === 'SELECT') return; render(); }
@@ -443,7 +492,7 @@ function pushCard() {
   let body;
   if (!pushOk()) body = isIos && !standalone() ? '<p class="cap">Щоб отримувати сповіщення на iPhone, додайте сайт на екран «Додому»: кнопка «Поділитися» → «На екран “Додому”», потім відкрийте «Світло» з іконки й увімкніть сповіщення тут.</p>' : '<p class="cap">Цей браузер не підтримує сповіщення.</p>';
   else if (PS.sub) body = '<p class="cap">Сповіщення увімкнено на цьому пристрої. Що надсилати:</p>' + (PS.prefs ? presetBtns() + Object.keys(PS.kinds).filter(k => !(S.st && S.st.nogen && ['fuel', 'bal', 'calc', 'volt'].includes(k))).map(k => `<label class="prf"><input type="checkbox" data-pk="${k}"${PS.prefs[k] ? ' checked' : ''}><span>${esc(PS.kinds[k])}</span></label>`).join('') + quietBox() : '') + '<div class="btns"><button class="btn" data-a="ptest">Надіслати тестове</button> <button class="btn alt" data-a="ptest10">Тест через 10 с</button> <button class="btn alt" data-a="ptestall">Усі сповіщення (через 10 с)</button> <button class="btn alt" data-a="poff">Вимкнути</button></div>';
-  else body = '<p class="cap">Отримуйте повідомлення, коли зникає чи з’являється світло.</p><div class="btns"><button class="btn" data-a="pon">Увімкнути сповіщення</button></div>';
+  else body = S.st && S.st.nogen ? '<p class="cap" style="font-size:13.5px;line-height:1.4">Повідомимо, коли світло зникне або з’явиться, і коли вийде новий графік.</p><div class="btns"><button class="btn" data-a="pon" style="width:100%">🔔 Увімкнути сповіщення</button></div>' : '<p class="cap">Отримуйте повідомлення, коли зникає чи з’являється світло.</p><div class="btns"><button class="btn" data-a="pon">Увімкнути сповіщення</button></div>';
   return `<section class="c"><div class="ch">${I('bolt')}<span>Сповіщення</span></div>${body}${PS.msg ? '<p class="cap" style="margin-top:8px">' + esc(PS.msg) + '</p>' : ''}</section>`;
 }
 async function pushOn() {
