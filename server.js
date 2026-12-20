@@ -721,7 +721,7 @@ async function handle(req, res) {
       db.refuel = { ts: now, base: used, w: 0, c: 0, motoMin: (genMeterOut(now) || {}).min }; addFeed('⛽ Генератор заправлено', 'Відлік до наступної заправки почато заново.'); touch(); return send(res, 200, { ok: true, fuel: fuelOut(now) });
     }
     if (p === '/api/admin/genmeter' && M === 'POST') {
-      const d = await json(req, 1e4), v = Math.round(+d.v * 10) / 10; if (!Number.isFinite(v) || v < 0 || v > 1e6) return send(res, 400, { error: 'Некоректне значення' });
+      const d = await json(req, 1e4), v = Math.round(+d.v * 6e4) / 6e4; if (!Number.isFinite(v) || v < 0 || v > 1e6) return send(res, 400, { error: 'Некоректне значення' });
       db.genMeter = { v, ts: Date.now() }; touch(); return send(res, 200, { ok: true, genMeter: genMeterOut(Date.now()) });
     }
     if (p === '/api/admin/autosched' && M === 'POST') { const r = await autoSched(); if (YASNO.on) await yasnoSched(); return send(res, 200, r); }
