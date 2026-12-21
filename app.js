@@ -587,3 +587,7 @@ document.addEventListener('change', e => { const k = e.target.dataset && e.targe
 const clearBadge = () => { try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (_) {} try { if (window.caches) caches.open('badge').then(ch => ch.put('/__badge', new Response('0'))).catch(() => {}); } catch (_) {} };
 clearBadge(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { clearBadge(); if (Date.now() - lastLoad > 3000) load(); } }); window.addEventListener('focus', clearBadge);
 document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.pq; if (!k || !PS.quiet) return; PS.quiet[k] = k === 'on' ? e.target.checked : +e.target.value; pushPrefs(undefined, PS.quiet); });
+
+// без масштабування пальцями (iOS ігнорує user-scalable=no)
+['gesturestart', 'gesturechange'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (e.scale && e.scale !== 1)) e.preventDefault(); }, { passive: false });
