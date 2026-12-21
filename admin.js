@@ -163,7 +163,7 @@ ${m.fix && m.fix.out && m.fix.out.length ? '<p class="cap" style="margin:8px 0">
       if (sv.last == null) { box.innerHTML = '<p class="cap">Внесіть, на скількох моточасах було останнє ТО.</p>'; return; }
       if (!gm) { box.innerHTML = '<p class="cap">Спершу внесіть моточаси генератора (розділ 9).</p>'; return; }
       const now = gm.min != null ? gm.min : gm.cur * 60, nx = (sv.last + sv.every) * 60, left = nx - now, col = left <= 0 ? '#C42F27' : left <= 20 * 60 ? '#D9822B' : '#1E9E63';
-      box.innerHTML = '<div style="font-size:22px;font-weight:700;color:' + col + '">' + (left <= 0 ? 'ТО прострочене на ' + HM(-left) : 'До ТО: ' + HM(left)) + '</div><p class="cap" style="margin:4px 0 0">Останнє ТО на ' + HM(sv.last * 60) + ' · наступне на ' + HM(nx) + ' · зараз ' + HM(now) + '</p>'; };
+      box.innerHTML = '<div style="font-size:22px;font-weight:700;color:' + col + '">' + (left <= 0 ? 'ТО прострочене на ' + HM(-left) : 'До ТО: ' + HM(left)) + '</div><div style="font-size:17px;font-weight:700;margin-top:6px">Наступне ТО на ' + HM(nx) + '</div><p class="cap" style="margin:4px 0 0">Останнє ТО на ' + HM(sv.last * 60) + ' · зараз ' + HM(now) + '</p>'; };
     show(info.svc || { every: 220, last: null }, info.genMeter);
     $('svgo').onclick = async () => { const h = $('svh').value.trim(), mm = $('svm').value.trim() === '' ? 0 : parseInt($('svm').value, 10), e = +$('sve').value; if (h === '' ) return say('sv', 'Введіть години останнього ТО', 1); if (!(mm >= 0 && mm <= 59)) return say('sv', 'Хвилини — від 0 до 59', 1);
       try { const r = await post('/api/admin/svc', { every: e, last: parseInt(h, 10) + mm / 60 }); show(r.svc, r.genMeter); say('sv', 'Збережено'); } catch (er) { say('sv', er.message, 1); } }; }
