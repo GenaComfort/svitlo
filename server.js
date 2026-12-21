@@ -530,6 +530,10 @@ if (!db.fixSpread1) { const now = Date.now(), out = [];
     const dk = dstr(G.e), mk = dk.slice(0, 7); A.c -= D; A.d[dk].c -= D; A.m[mk].c -= D; H[1] = +(H[1] - D).toFixed(4);
     bookSpread(A, D, G.s, G.e); out.push(a + ': ' + D.toFixed(2)); }
   db.fixSpread1 = { ts: now, out }; dirty = true; }
+if (!db.resetKwh1) { const t = Date.now(), out = [];
+  for (const [a, A] of Object.entries(db.apts)) { out.push({ a, c: +(A.c || 0).toFixed(2), g: +(A.g || 0).toFixed(2) }); A.c = 0; A.g = 0; A.d = {}; A.m = {}; A.hh = []; if (A.sess) A.sess = { since: A.sess.since, base: 0 }; delete A.gap; }
+  (db.kwhLog = db.kwhLog || []).push({ ts: t, a: '*', note: 'обнулено кВт міста і генератора (на прохання)', out });
+  db.resetKwh1 = { ts: t, out }; dirty = true; }
 if (!db.seedDev1) { db.mqttDevs = db.mqttDevs || {}; const t = Date.now();
   if (!db.mqttDevs['1862274548']) db.mqttDevs['1862274548'] = { role: 'city', apt: '', ts: t };
   if (db.apts['2/34'] && !db.mqttDevs['1828738048']) db.mqttDevs['1828738048'] = { role: 'apt', apt: '2/34', ts: t };
@@ -688,6 +692,9 @@ async function handle(req, res) {
       const rows = Object.keys(db.apts).sort(cmpA).map(a => { const A = db.apts[a], r = monthsOf(A, cur, 999).find(x => x.mk === mk); return r ? { a, ...r } : { a, none: true }; });
       return send(res, 200, { months, mk, cur, rows });
     }
+    if (p === '/api/admin/meter0' && req.method === 'POST') { const b = await json(req), A = db.apts[String(b.a || '').trim()]; if (!A) return send(res, 404, { error: 'Немає такої квартири' });
+      for (const [k, z, t] of [['city', 'city0', 'c'], ['gen', 'gen0', 'g']]) { if (b[k] == null) continue; const v = +b[k]; if (!Number.isFinite(v) || v < 0 || v > 1e7) return send(res, 400, { error: 'Невірне число' }); A[z] = +(v - (A[t] || 0)).toFixed(3); }
+      (db.kwhLog = db.kwhLog || []).push({ ts: Date.now(), a: b.a, meter0: { city: A.city0 + A.c, gen: A.gen0 + A.g } }); touch(); save(); return send(res, 200, { ok: true, city: A.city0 + A.c, gen: A.gen0 + A.g }); }
     if (p === '/api/admin/kwh') { // перегляд і ручне коригування кВт квартири за день
       const b = M === 'POST' ? await json(req, 1e4) : Object.fromEntries(u.searchParams), A = db.apts[String(b.a || '')], dk = String(b.date || dstr(Date.now()));
       if (!A) return send(res, 400, { error: 'Такої квартири немає' });
