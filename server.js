@@ -30,6 +30,9 @@ const FMT = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', mo
 const lp = ts => { const o = {}; for (const p of FMT.formatToParts(ts)) o[p.type] = p.value; return o; };
 const dstr = ts => { const o = lp(ts); return o.year + '-' + o.month + '-' + o.day; };
 const hnow = ts => { const o = lp(ts); return +o.hour + (+o.minute) / 60 + (+o.second) / 3600; };
+// двозонний тариф міста: ніч [from, to) за місцевим часом, коефіцієнт k
+const ctar = () => (db.ctar = db.ctar || { day: CITY_T, k: 0.5, from: 23, to: 7 });
+const isNight = ts => { const T = ctar(), h = Math.floor(hnow(ts)); return T.from > T.to ? (h >= T.from || h < T.to) : (h >= T.from && h < T.to); };
 const mid = ts => ts - hnow(ts) * 3600e3;
 
 // ---------- режим: місто / генератор ----------
@@ -48,11 +51,17 @@ function evalMode(now) {
 function modeAt(t) { let m = null; for (const e of db.events) { if (e.ts > t) break; if (e.mode === 'city' || e.mode === 'gen') m = e.mode; } return m || (db.lastReal && db.lastReal.m) || 'city'; }
 function hhAdd(A, t, k, v) { const hb = Math.floor(t / 36e5) * 36e5, H = A.hh = A.hh || []; let i = H.length - 1; while (i >= 0 && H[i][0] > hb) i--;
   if (i >= 0 && H[i][0] === hb) H[i][k === 'g' ? 2 : 1] = +(H[i][k === 'g' ? 2 : 1] + v).toFixed(4); else H.splice(i + 1, 0, k === 'g' ? [hb, 0, +v.toFixed(4), 0] : [hb, +v.toFixed(4), 0, 0]); }
+function nightSplit(A, now) { // частка ночі в кВт міста за періоди — за погодинними даними
+  const o = lp(now), td = dstr(now), yd = dstr(now - 864e5), mk = td.slice(0, 7), pmk = dstr(now - +o.day * 864e5).slice(0, 7), wk = new Set(Array.from({ length: 7 }, (_, i) => dstr(now - i * 864e5)));
+  const R = { d: [0, 0], y: [0, 0], w: [0, 0], m: [0, 0], pm: [0, 0] };
+  for (const H of (A && A.hh) || []) { const c = H[1]; if (!(c > 0)) continue; const dk = dstr(H[0]), mm = dk.slice(0, 7), nn = isNight(H[0]), add = k => { R[k][1] += c; if (nn) R[k][0] += c; };
+    if (dk === td) add('d'); if (dk === yd) add('y'); if (wk.has(dk)) add('w'); if (mm === mk) add('m'); if (mm === pmk) add('pm'); }
+  return k => (R[k][1] ? R[k][0] / R[k][1] : 0); }
 function bookSpread(A, delta, t0, t1, sign = 1) { // рівномірно по часу [t0,t1], з поділом на години, доби й режими
   const cuts = new Set([t0, t1]); for (let h = Math.ceil(t0 / 36e5) * 36e5; h < t1; h += 36e5) cuts.add(h); for (const e of db.events) if (e.ts > t0 && e.ts < t1) cuts.add(e.ts);
   const xs = [...cuts].sort((a, b) => a - b);
   for (let i = 0; i < xs.length - 1; i++) { const x = xs[i], y = xs[i + 1], v = sign * delta * (y - x) / (t1 - t0); if (!v) continue; const k = modeAt(x) === 'gen' ? 'g' : 'c', dk = dstr(x), mk = dk.slice(0, 7);
-    A[k] += v; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += v; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += v; hhAdd(A, x, k, v); if (A.sess && x < A.sess.since) A.sess.base += v; }
+    A[k] += v; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += v; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += v; hhAdd(A, x, k, v); if (k === 'c' && isNight(x)) A.cn = Math.max(0, (A.cn || 0) + v); if (A.sess && x < A.sess.since) A.sess.base += v; }
   touch(); }
 function gapMove(items, toFrom) { // toFrom=true: кВт·год провалу в режим «до провалу»; false: у протилежний (переключення джерела)
   for (const [ik, amt] of Object.entries(items)) { const [a, dk, mk, k] = ik.split('|'), A = db.apts[a]; if (!A) continue; const k2 = k === 'g' ? 'c' : 'g', [x, y] = toFrom ? [k, k2] : [k2, k];
@@ -172,11 +181,11 @@ function ingest(it, now) {
       if (ts - G.since <= GAP_INV_MIN * 6e4) { k = G.from === 'city' ? 'g' : 'c'; if (delta > 0) { const ik = a + '|' + dk + '|' + mk + '|' + k; G.items[ik] = (G.items[ik] || 0) + delta; } }
       else k = G.from === 'city' ? 'c' : 'g';
     }
-    A[k] += delta; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += delta; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += delta;
+    A[k] += delta; (A.d[dk] = A.d[dk] || { c: 0, g: 0 })[k] += delta; (A.m[mk] = A.m[mk] || { c: 0, g: 0 })[k] += delta; if (k === 'c' && delta > 0 && isNight(ts)) A.cn = (A.cn || 0) + delta;
     { const ar = x => (Array.isArray(x) ? x : []).map(Number).filter(Number.isFinite); A.last = { ts, t: Number.isFinite(tot) && !keepT ? tot : (prev ? prev.t : 0), p: +it.power_kw || 0, v: ar(it.voltage), c: ar(it.current), pk: ar(it.phase_kw), f: Number.isFinite(+it.freq) && it.freq != null ? +it.freq : null, pf: Number.isFinite(+it.pf) && it.pf != null ? +it.pf : null }; }
     if (Array.isArray(it.voltage)) { const vv = it.voltage.map(Number).filter(Number.isFinite); av = [a, vv, ts]; }
     if (A.pkd !== dk) { A.pkd = dk; A.pkv = 0; } A.pkv = Math.max(A.pkv || 0, +it.power_kw || 0);
-    { const hb = Math.floor(ts / 36e5) * 36e5, H = A.hh = A.hh || []; let L = H[H.length - 1]; if (!L || L[0] !== hb) { L = [hb, 0, 0, 0]; H.push(L); if (H.length > 1440) H.splice(0, H.length - 1440); }
+    { const hb = Math.floor(ts / 36e5) * 36e5, H = A.hh = A.hh || []; let L = H[H.length - 1]; if (!L || L[0] !== hb) { L = [hb, 0, 0, 0]; H.push(L); if (H.length > 1650) H.splice(0, H.length - 1650); }
       L[k === 'g' ? 2 : 1] = +(L[k === 'g' ? 2 : 1] + delta).toFixed(4); L[3] = Math.max(L[3], +(+it.power_kw || 0).toFixed(2)); if (db.mode === 'gen') L[4] = Math.max(L[4] || 0, +(+it.power_kw || 0).toFixed(2)); } // по годинах: [початок, місто, генератор, пік] за 60 днів
   } else return;
   db.lastIngest = now; touch(); setMode(effMode(now), now);
@@ -299,7 +308,7 @@ function state(aptQ) {
   const now = Date.now(), td = dstr(now), yd = dstr(now - 864e5), tm = dstr(now + 864e5), mk = td.slice(0, 7), o = lp(now);
   const rowOf = (a, A) => {
     const fr = A.last && now - A.last.ts < STALE, d = A.d[td] || { c: 0, g: 0 }, y = A.d[yd] || { c: 0, g: 0 }, m = A.m[mk] || { c: 0, g: 0 };
-    return { a, sn: !!A.last, cur: fr ? A.last.p : 0, tc: d.c, tg: d.g, today: d.c + d.g, yesterday: y.c + y.g, yc: y.c, yg: y.g, month: m.c + m.g, mc: m.c, mg: m.g, pk: A.pkd === td ? A.pkv || 0 : 0, city: A.city0 + A.c, gen: A.gen0 + A.g };
+    const nsp = A === db.demoApt ? () => 0.3 : nightSplit(A, now); return { a, sn: !!A.last, cur: fr ? A.last.p : 0, tcn: d.c * nsp('d'), mcn: m.c * nsp('m'), cityD: A === db.demoApt ? (A.city0 + A.c) * 0.7 : A.city0 + A.c - (A.cn || 0), cityN: A === db.demoApt ? (A.city0 + A.c) * 0.3 : (A.cityN0 || 0) + (A.cn || 0), tc: d.c, tg: d.g, today: d.c + d.g, yesterday: y.c + y.g, yc: y.c, yg: y.g, month: m.c + m.g, mc: m.c, mg: m.g, pk: A.pkd === td ? A.pkv || 0 : 0, city: A.city0 + A.c, gen: A.gen0 + A.g };
   };
   const apts = Object.keys(db.apts).sort(cmpA).map(a => rowOf(a, db.apts[a]));
   const isDemo = DEMO_ON && aptQ === DEMO_ID && db.demoApt, aptsOut = isDemo ? apts.concat({ ...rowOf(DEMO_ID, db.demoApt), demo: true }) : apts;
@@ -326,7 +335,7 @@ function state(aptQ) {
   if (A) for (let i = 6; i >= 0; i--) { const k = dstr(now - i * 864e5), z = A.d[k] || { c: 0, g: 0 }; week.push({ d: k.slice(8) + '.' + k.slice(5, 7), v: z.c + z.g, g: z.g }); }
   if (A) history = Object.keys(A.m).filter(k => k < mk).sort().reverse().slice(0, 3).map(k => ({ m: UKN[+k.slice(5) - 1] + ' ' + k.slice(0, 4), gen: A.m[k].g, city: A.m[k].c }));
   const srcSum = k => { let w = 0; for (let i = 0; i < 7; i++) w += (A.d[dstr(now - i * 864e5)] || { [k]: 0 })[k]; return { d: (A.d[td] || { [k]: 0 })[k], y: (A.d[yd] || { [k]: 0 })[k], w, m: (A.m[mk] || { [k]: 0 })[k], pm: (A.m[dstr(now - +o.day * 864e5).slice(0, 7)] || { [k]: 0 })[k] }; };
-  let gen = null, cty = null; if (A) { gen = srcSum('g'); cty = srcSum('c'); }
+  let gen = null, cty = null, ctyN = null; if (A) { gen = srcSum('g'); cty = srcSum('c'); const nsp = isDemo ? () => 0.3 : nightSplit(A, now); ctyN = Object.fromEntries(Object.keys(cty).map(k => [k, cty[k] * nsp(k)])); }
   const pfDay = (label, k, a0) => { const b0 = a0 + 864e5, up = Math.min(24, Math.max(0, (Math.min(now, b0) - a0) / 36e5)), segs = db.sched.days[k] || null, fact = []; let fc = 0, fg = 0;
     for (const p of db.periods) { const s0 = Math.max(p.s, a0), e0 = Math.min(p.e == null ? now : p.e, b0, now); if (e0 > s0) { fact.push([+((s0 - a0) / 36e5).toFixed(3), +((e0 - a0) / 36e5).toFixed(3), p.src === 'city' ? 'c' : 'g']); if (p.src === 'city') fc += (e0 - s0) / 6e4; else fg += (e0 - s0) / 6e4; } }
     let demo = false, pl = segs;
@@ -369,7 +378,7 @@ function state(aptQ) {
     // сесія почалась до цього оновлення: оцінка з погодинних даних (година початку — пропорційно)
     let k = 0; for (const [t, c, g] of A.hh || []) { if (t + 36e5 <= L.since) continue; const v = c + g; k += t >= L.since ? v : v * (t + 36e5 - L.since) / 36e5; }
     return { m: L.m, kwh: +k.toFixed(3) }; })();
-  return { ldays, obs, sess, forced: fm ? { m: fm.m, until: fm.until } : null, hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: CITY_T, apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), ph: (() => { if (isDemo) { const t = now / 1000, k = [0.42, 1.18, 0.27].map((b, i) => Math.max(0.02, b + 0.12 * Math.sin(t / (7 + i * 2) + i) + 0.05 * Math.sin(t / (1.9 + i)))); return { a: k.map(x => Math.round(x * 1000 / 228 / 0.92 * 100) / 100), k: k.map(x => Math.round(x * 1000) / 1000) }; } const L = A && A.last; if (!L || now - L.ts >= STALE || !(L.c && L.c.length) ) return null; return { a: L.c, k: L.pk || [] }; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { ldays, obs, sess, forced: fm ? { m: fm.m, until: fm.until } : null, hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: ctar().day, ctar: ctar(), apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), ph: (() => { if (isDemo) { const t = now / 1000, k = [0.42, 1.18, 0.27].map((b, i) => Math.max(0.02, b + 0.12 * Math.sin(t / (7 + i * 2) + i) + 0.05 * Math.sin(t / (1.9 + i)))); return { a: k.map(x => Math.round(x * 1000 / 228 / 0.92 * 100) / 100), k: k.map(x => Math.round(x * 1000) / 1000) }; } const L = A && A.last; if (!L || now - L.ts >= STALE || !(L.c && L.c.length) ) return null; return { a: L.c, k: L.pk || [] }; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, ctyN, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -534,6 +543,7 @@ if (!db.resetKwh1) { const t = Date.now(), out = [];
   for (const [a, A] of Object.entries(db.apts)) { out.push({ a, c: +(A.c || 0).toFixed(2), g: +(A.g || 0).toFixed(2) }); A.c = 0; A.g = 0; A.d = {}; A.m = {}; A.hh = []; if (A.sess) A.sess = { since: A.sess.since, base: 0 }; delete A.gap; }
   (db.kwhLog = db.kwhLog || []).push({ ts: t, a: '*', note: 'обнулено кВт міста і генератора (на прохання)', out });
   db.resetKwh1 = { ts: t, out }; dirty = true; }
+if (!db.cnInit1) { for (const A of Object.values(db.apts)) { let n = 0; for (const H of A.hh || []) if (H[1] > 0 && isNight(H[0])) n += H[1]; A.cn = +n.toFixed(4); } db.cnInit1 = Date.now(); dirty = true; }
 if (!db.seedDev1) { db.mqttDevs = db.mqttDevs || {}; const t = Date.now();
   if (!db.mqttDevs['1862274548']) db.mqttDevs['1862274548'] = { role: 'city', apt: '', ts: t };
   if (db.apts['2/34'] && !db.mqttDevs['1828738048']) db.mqttDevs['1828738048'] = { role: 'apt', apt: '2/34', ts: t };
@@ -671,7 +681,7 @@ async function handle(req, res) {
   }
   if (p.startsWith('/api/admin/')) {
     if (!isAdm()) return send(res, 401, { error: 'admin' });
-    if (p === '/api/admin/info') { const now = Date.now(), SB = Object.values(db.subs || {}), subsN = { guest: SB.filter(x => x.apt === GUEST).length, apt: SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).length, aptN: new Set(SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).map(x => x.apt)).size, owner: SB.filter(x => x.owner).length }; return send(res, 200, { subsN, nogen: Object.keys(db.apts).filter(a => db.apts[a].nogen).sort(cmpA), mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), fuel: fuelOut(now), mqtt: mqttInfo() }); }
+    if (p === '/api/admin/info') { const now = Date.now(), SB = Object.values(db.subs || {}), subsN = { guest: SB.filter(x => x.apt === GUEST).length, apt: SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).length, aptN: new Set(SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).map(x => x.apt)).size, owner: SB.filter(x => x.owner).length }; return send(res, 200, { subsN, ctar: ctar(), nogen: Object.keys(db.apts).filter(a => db.apts[a].nogen).sort(cmpA), mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), fuel: fuelOut(now), mqtt: mqttInfo() }); }
     if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
     if (p === '/api/admin/month' && M === 'GET') { const m = db.months[u.searchParams.get('id') || '']; return m ? send(res, 200, m) : send(res, 404, { error: 'Місяць не знайдено' }); }
     if (p === '/api/admin/month' && M === 'POST') {
@@ -692,9 +702,13 @@ async function handle(req, res) {
       const rows = Object.keys(db.apts).sort(cmpA).map(a => { const A = db.apts[a], r = monthsOf(A, cur, 999).find(x => x.mk === mk); return r ? { a, ...r } : { a, none: true }; });
       return send(res, 200, { months, mk, cur, rows });
     }
+    if (p === '/api/admin/ctar' && req.method === 'POST') { const b = await json(req), T = ctar(), day = +b.day, k = +b.k, from = +b.from, to = +b.to;
+      if (!(day > 0 && day < 100) || !(k > 0 && k <= 1) || !(Number.isInteger(from) && from >= 0 && from < 24) || !(Number.isInteger(to) && to >= 0 && to < 24) || from === to) return send(res, 400, { error: 'Перевірте значення' });
+      Object.assign(T, { day, k, from, to }); touch(); save(); return send(res, 200, { ok: true, ctar: T }); }
     if (p === '/api/admin/meter0' && req.method === 'POST') { const b = await json(req), A = db.apts[String(b.a || '').trim()]; if (!A) return send(res, 404, { error: 'Немає такої квартири' });
-      for (const [k, z, t] of [['city', 'city0', 'c'], ['gen', 'gen0', 'g']]) { if (b[k] == null) continue; const v = +b[k]; if (!Number.isFinite(v) || v < 0 || v > 1e7) return send(res, 400, { error: 'Невірне число' }); A[z] = +(v - (A[t] || 0)).toFixed(3); }
-      (db.kwhLog = db.kwhLog || []).push({ ts: Date.now(), a: b.a, meter0: { city: A.city0 + A.c, gen: A.gen0 + A.g } }); touch(); save(); return send(res, 200, { ok: true, city: A.city0 + A.c, gen: A.gen0 + A.g }); }
+      for (const k of ['cityD', 'cityN', 'gen']) if (b[k] != null && !(Number.isFinite(+b[k]) && +b[k] >= 0 && +b[k] <= 1e7)) return send(res, 400, { error: 'Невірне число' });
+      if (b.cityD != null) A.city0 = +(+b.cityD - (A.c || 0) + (A.cn || 0)).toFixed(3); if (b.cityN != null) A.cityN0 = +(+b.cityN - (A.cn || 0)).toFixed(3); if (b.gen != null) A.gen0 = +(+b.gen - (A.g || 0)).toFixed(3);
+      (db.kwhLog = db.kwhLog || []).push({ ts: Date.now(), a: b.a, meter0: { cityD: A.city0 + A.c - (A.cn || 0), cityN: (A.cityN0 || 0) + (A.cn || 0), gen: A.gen0 + A.g } }); touch(); save(); return send(res, 200, { ok: true, cityD: A.city0 + A.c - (A.cn || 0), cityN: (A.cityN0 || 0) + (A.cn || 0), gen: A.gen0 + A.g }); }
     if (p === '/api/admin/kwh') { // перегляд і ручне коригування кВт квартири за день
       const b = M === 'POST' ? await json(req, 1e4) : Object.fromEntries(u.searchParams), A = db.apts[String(b.a || '')], dk = String(b.date || dstr(Date.now()));
       if (!A) return send(res, 400, { error: 'Такої квартири немає' });
