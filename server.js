@@ -544,6 +544,7 @@ if (!db.resetKwh1) { const t = Date.now(), out = [];
   (db.kwhLog = db.kwhLog || []).push({ ts: t, a: '*', note: 'обнулено кВт міста і генератора (на прохання)', out });
   db.resetKwh1 = { ts: t, out }; dirty = true; }
 if (!db.cnInit1) { for (const A of Object.values(db.apts)) { let n = 0; for (const H of A.hh || []) if (H[1] > 0 && isNight(H[0])) n += H[1]; A.cn = +n.toFixed(4); } db.cnInit1 = Date.now(); dirty = true; }
+if (!db.fixSeg1225) { const D = ((db.sched || {}).days || {})['2026-12-25']; if (D) for (const z of D) if (z[0] > 10.2 && z[0] < 10.4) z[0] = 10; db.fixSeg1225 = Date.now(); dirty = true; }
 if (!db.seedDev1) { db.mqttDevs = db.mqttDevs || {}; const t = Date.now();
   if (!db.mqttDevs['1862274548']) db.mqttDevs['1862274548'] = { role: 'city', apt: '', ts: t };
   if (db.apts['2/34'] && !db.mqttDevs['1828738048']) db.mqttDevs['1828738048'] = { role: 'apt', apt: '2/34', ts: t };
@@ -875,7 +876,7 @@ function schedObserve(src, date, segs, ts) { // журнал: хто з джер
 // канали часто публікують лише «що лишилося на сьогодні» (минулі відключення зникають зі списку) — це не зміна графіка:
 // для сьогодні залишаємо минулу частину попереднього графіка, а від нового беремо лише те, що ще попереду
 function keepPast(prev, nw, h) {
-  const out = []; for (const z of prev) if (z[0] < h) out.push([z[0], Math.min(z[1], h)]); for (const z of nw) if (z[1] > h) out.push([Math.max(z[0], h), z[1]]);
+  const out = []; for (const z of prev) if (z[0] < h) out.push([z[0], Math.min(z[1], h)]); for (const z of nw) if (z[1] > h) out.push([z[0], z[1]]); // відключення, що вже триває, зберігає свій справжній початок
   out.sort((a, b) => a[0] - b[0]); const r = []; for (const z of out) { const l = r[r.length - 1]; if (l && z[0] <= l[1] + 1e-6) l[1] = Math.max(l[1], z[1]); else r.push([z[0], z[1]]); } return r;
 }
 const mergeToday = (date, prev, segs, now) => (prev && date === dstr(now) && db.sched.pub && db.sched.pub[date]) ? keepPast(prev, segs, hnow(now)) : segs;
