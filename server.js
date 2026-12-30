@@ -902,12 +902,13 @@ async function yasnoLoop() { // раз на YASNO_POLL_SEC; після поми�
   await yasnoSched(); const mul = [1, 2, 5, 15][Math.min(YASNO.fails, 3)]; setTimeout(yasnoLoop, YASNO.every * 1000 * mul);
 }
 const OCR = require('./ocr');
-function tgPhotos(html) { // публічна сторінка t.me/s/<канал> → [{ id, ts, photos }]; тексти постів не читаємо
+function tgPhotos(html) { // публічна сторінка t.me/s/<канал> → [{ id, ts, photos }]; з тексту потрібна лише дата графіка
   const out = [];
   for (const blk of html.split('tgme_widget_message_wrap').slice(1)) {
     const id = +(blk.match(/data-post="[^"\/]+\/(\d+)"/) || [])[1]; if (!id) continue; const tm = [...blk.matchAll(/<time[^>]*datetime="([^"]+)"/g)].pop();
     const photos = [...blk.matchAll(/class="[^"]*tgme_widget_message_photo_wrap[^>]*?background-image:\s*url\((?:'|&#39;|&quot;)?(https:\/\/[^'")&]+)/g)].map(m => m[1]).filter(u => { try { return /(^|\.)(telesco\.pe|telegram-cdn\.org)$/.test(new URL(u).hostname); } catch (e) { return false; } });
-    out.push({ id, ts: tm ? Date.parse(tm[1]) || 0 : 0, photos }); }
+    const tx = photos.length ? [...blk.matchAll(/class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].map(m => m[1].replace(/<[^>]+>/g, ' ')).join(' ').slice(0, 1500) : ''; // з тексту беремо лише дату
+    out.push({ id, text: tx, ts: tm ? Date.parse(tm[1]) || 0 : 0, photos }); }
   return out.sort((a, b) => a.id - b.id); }
 function tgApply(date, segs, ts, now) { // повертає: applied | same | old
   const cur = db.sched.days[date], sig = JSON.stringify(segs), seen = (db.schedLog || []).some(x => x.date === date && x.sig === sig), pub = ((db.sched.pub || {})[date]) || 0;
@@ -925,8 +926,8 @@ async function tgChannel(ch, now) {
     for (const p of posts) { if (p.id <= R.last) continue;
       if (p.ts && now - p.ts < 36 * 36e5) for (const u of p.photos) { if (++k > 12) break;
         const q = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!q.ok) throw new Error('фото: HTTP ' + q.status); if (+(q.headers.get('content-length') || 0) > 6e6) continue;
-        const b = Buffer.from(await q.arrayBuffer()), sz = OCR.jpegSize(b); if (b.length > 6e6 || !OCR.looksLike(sz)) { console.log('TGSKIP ' + ch + '/' + p.id + ' ' + (sz ? sz.w + 'x' + sz.h : 'не JPEG ' + b.subarray(0, 4).toString('hex')) + ' ' + b.length); if (ch === 'avariykaaa' && p.id === 28911 && !db.tgDump1) { db.tgDump1 = 1; const h = b.toString('base64'); for (let i = 0, n = 0; i < h.length; i += 6000, n++) console.log('TGDUMP ' + String(n).padStart(2, '0') + ' ' + h.slice(i, i + 6000)); } continue; }
-        try { const g = await OCR.read(b, group, [-1, 0, 1].map(x => dstr((p.ts || now) + x * 864e5))); let res = 'day';
+        const b = Buffer.from(await q.arrayBuffer()), sz = OCR.jpegSize(b); if (b.length > 6e6 || !OCR.looksLike(sz)) { console.log('TGSKIP ' + ch + '/' + p.id + ' ' + (sz ? sz.w + 'x' + sz.h : 'не JPEG ' + b.subarray(0, 4).toString('hex')) + ' ' + b.length); continue; }
+        try { const g = await OCR.read(b, group, [-1, 0, 1].map(x => dstr((p.ts || now) + x * 864e5)), p.text); let res = 'day';
           if (g.date === dstr(now) || g.date === dstr(now + 864e5)) res = tgApply(g.date, g.segs, Math.min(p.ts, now), now);
           R.read = { ts: now, post: p.id, pts: p.ts, date: g.date, txt: segsText(g.segs), res, size: sz.w + 'x' + sz.h }; delete R.bad;
         } catch (e) { if (e.tool) throw e; R.bad = { ts: now, post: p.id, msg: String(e.message).slice(0, 120), size: sz.w + 'x' + sz.h }; }
@@ -935,7 +936,7 @@ async function tgChannel(ch, now) {
     R.ts = now; R.ok = true; delete R.err;
   } catch (e) { console.log('TGERR ' + ch + ' ' + (e.message || e)); R.ts = now; R.ok = false; R.err = String(e.message || e).slice(0, 120); }
   touch(); }
-if (db.tgRe1 !== 2) { db.tgRe1 = 2; if (db.tgImg && db.tgImg.avariykaaa) db.tgImg.avariykaaa.last = 0; dirty = true; } // перечитати канал один раз
+if (db.tgRe1 !== 3) { db.tgRe1 = 3; if (db.tgImg && db.tgImg.avariykaaa) db.tgImg.avariykaaa.last = 0; dirty = true; } // перечитати канал один раз
 let tgBusy = false;
 async function autoSched() { // картинки з графіком у публічних Telegram-каналах
   db.tgImg = db.tgImg || {}; if (tgBusy) return db.tgImg; tgBusy = true;
