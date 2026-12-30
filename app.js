@@ -56,6 +56,12 @@ function nxt() {
   }
   if (s.mode === 'gen' || s.mode === 'off') {
     if (td) { const x = td.segs.find(q => q[0] <= n && n < q[1]); if (x) { let e = x[1]; if (e >= 24 && tm && tm.segs.length && tm.segs[0][0] === 0) e = 24 + tm.segs[0][1]; return `Світло з’явиться о <b>${t2(e % 24)}</b> · через <b>${du(e - n)}</b>`; } }
+    if (!td) return 'Графік на сьогодні ще не опубліковано';
+    // за графіком зараз відключення немає: вимкнули раніше, ще не ввімкнули або вимкнули позапланово
+    const A = td.segs.concat(tm ? tm.segs.map(q => [q[0] + 24, q[1] + 24]) : []), M = []; for (const q of A) { const l = M[M.length - 1]; if (l && q[0] <= l[1]) l[1] = Math.max(l[1], q[1]); else M.push([q[0], q[1]]); }
+    const x = M.find(q => q[0] > n), st = n - (nowTs() - s.since) / 36e5, pv = M.filter(q => q[1] <= n && q[1] > st).pop();
+    if (x && x[0] - n <= 1) return `Світло з’явиться о <b>${t2(x[1] % 24)}</b> · за графіком <b>${t2(x[0] % 24)}–${t2(x[1] % 24 || 24)}</b>`;
+    return (pv ? `За графіком відключення було до <b>${t2(pv[1] % 24 || 24)}</b>` : 'Позапланове відключення') + (x ? ` · наступне о <b>${t2(x[0] % 24)}</b>` : '');
   }
   return '';
 }
