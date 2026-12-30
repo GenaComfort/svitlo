@@ -1021,4 +1021,13 @@ function demo() {
 }
 if (DEMO) demo();
 demoInit();
+// одноразова діагностика: код сторінки графіка групи (публічна сторінка) у журнал сервера, щоб написати її читання
+if (!db.euDiag1) setTimeout(async () => { db.euDiag1 = Date.now(); touch();
+  const B = 'https://dnipro.energy-ua.info', H = { headers: { 'user-agent': 'SvitloKomfort/1.0 (+https://gencomfort.up.railway.app)' } }, get = async u => { const r = await fetch(u, { ...H, signal: AbortSignal.timeout(20000) }); return { st: r.status, t: await r.text() }; };
+  const out = (tag, t) => { for (let i = 0, k = 0; i < t.length && k < 40; i += 2500, k++) console.log('EUDIAG ' + tag + ' ' + String(k).padStart(2, '0') + ' ' + t.slice(i, i + 2500)); };
+  try { const { st, t } = await get(B + '/grupa/15'); console.log('EUDIAG status ' + st + ' len ' + t.length);
+    out('html', t.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<svg[\s\S]*?<\/svg>/gi, '').replace(/\s+/g, ' '));
+    const js = [...t.matchAll(/<script[^>]+src="([^"]+)"/gi)].map(m => new URL(m[1], B).href).filter(u => u.startsWith(B + '/') && !/cdn-cgi/.test(u)).slice(0, 4);
+    for (const u of js) { const q = await get(u); console.log('EUDIAG js ' + u + ' ' + q.st + ' len ' + q.t.length); if (q.t.length < 40000) out('js', q.t.replace(/\s+/g, ' ')); }
+  } catch (e) { console.log('EUDIAG error ' + (e.message || e)); } }, 12000);
 server.listen(PORT, () => console.log(`Світло запущено на порту ${PORT}${DEMO ? ' (DEMO)' : ''}; дані: ${DATA}`));
