@@ -46,7 +46,7 @@ const chev = `<span class="chev">${I('chev', 18)}</span>`;
 const aptRow = () => (S.st && S.apt ? S.st.apts.find(x => x.a === S.apt) : null);
 const sub = () => S.apt === 'info' ? 'Режим перегляду · <a class="lnk" href="#" data-a="gout">увійти в квартиру</a>' : `Квартира ${esc(S.apt)} · ` + (S.st && S.st.me ? '<a class="lnk" href="#" data-a="out">вийти</a>' : '<a class="lnk" href="#" data-a="chg">змінити</a>');
 const emT = () => !!(S.st && S.st.sched.emerg && S.st.sched.emerg.today), emM = () => !!(S.st && S.st.sched.emerg && S.st.sched.emerg.tomorrow);
-const promT = () => { const p = S.st && S.st.sched.prom; return p ? `обіцяють світло ${p.kind} ${p.t}` : ''; };
+const promT = () => { const p = S.st && S.st.sched.prom; return p ? `світло очікується ${p.kind} ${p.t}` : ''; };
 function nxt() { const x = nxt0(), p = promT(); return p ? (x ? x + ' · ' : '') + `<b>${p}</b>` : x; }
 function nxt0() {
   const s = S.st, n = nowH(), td = s.sched.today, tm = s.sched.tomorrow;

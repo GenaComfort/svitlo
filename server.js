@@ -907,7 +907,7 @@ function tgPhotos(html) { // публічна сторінка t.me/s/<кана�
   for (const blk of html.split('tgme_widget_message_wrap').slice(1)) {
     const id = +(blk.match(/data-post="[^"\/]+\/(\d+)"/) || [])[1]; if (!id) continue; const tm = [...blk.matchAll(/<time[^>]*datetime="([^"]+)"/g)].pop();
     const photos = [...blk.matchAll(/class="[^"]*tgme_widget_message_photo_wrap[^>]*?background-image:\s*url\((?:'|&#39;|&quot;)?(https:\/\/[^'")&]+)/g)].map(m => m[1]).filter(u => { try { return /(^|\.)(telesco\.pe|telegram-cdn\.org)$/.test(new URL(u).hostname); } catch (e) { return false; } });
-    const tx = [...blk.matchAll(/class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].map(m => TXT.clean(m[1])).join('\n').slice(0, 4000);
+    const tx = [...blk.matchAll(/class="tgme_widget_message_text(?![^"]*reply)[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].map(m => TXT.clean(m[1])).join('\n').slice(0, 4000);
     out.push({ id, text: tx, ts: tm ? Date.parse(tm[1]) || 0 : 0, photos }); }
   return out.sort((a, b) => a.id - b.id); }
 function tgApply(date, segs, ts, now) { // повертає: applied | same | old
@@ -941,7 +941,7 @@ async function tgChannel(ch, now) {
     R.ts = now; R.ok = true; delete R.err;
   } catch (e) { console.log('TGERR ' + ch + ' ' + (e.message || e)); R.ts = now; R.ok = false; R.err = String(e.message || e).slice(0, 120); }
   touch(); }
-if (db.tgRe1 !== 4) { db.tgRe1 = 4; for (const x of Object.values(db.tgImg || {})) x.last = 0; dirty = true; } // перечитати канал один раз
+if (db.tgRe1 !== 5) { db.tgRe1 = 5; for (const x of Object.values(db.tgImg || {})) x.last = 0; dirty = true; } // перечитати канал один раз
 let tgBusy = false;
 async function autoSched() { // картинки з графіком у публічних Telegram-каналах
   db.tgImg = db.tgImg || {}; if (tgBusy) return db.tgImg; tgBusy = true;
