@@ -80,6 +80,7 @@ function curOutage(now) {
 function schedAbs(now) { const out = []; for (const k of [-1, 0, 1]) { const t = now + k * 864e5, m0 = mid(t); for (const z of (db.sched.days[dstr(t)] || [])) out.push([m0 + z[0] * 36e5, m0 + z[1] * 36e5]); }
   out.sort((a, b) => a[0] - b[0]); const m = []; for (const z of out) { const l = m[m.length - 1]; if (l && z[0] <= l[1] + 1000) l[1] = Math.max(l[1], z[1]); else m.push(z); } return m; }
 function onNote(now, from) { // пояснення до «Світло з'явилося»: порівнюємо з відключенням за графіком, яке йшло, коли світло зникло
+  if (emergOn(dstr(now), Date.now())) return 'Ще діють екстрені відключення: світло можуть вимкнути знову';
   if (!db.sched.days[dstr(now)] && !db.sched.days[dstr(from)]) return '';
   const m = schedAbs(now), hm = t => { const o = lp(t); return o.hour + ':' + o.minute; }, end = z => (lp(z[1]).hour === '00' && lp(z[1]).minute === '00' && z[1] > z[0] ? '24:00' : hm(z[1]));
   const mn = ms => { const t = Math.round(Math.abs(ms) / 6e4); return t >= 60 ? Math.floor(t / 60) + ' год' + (t % 60 ? ' ' + t % 60 + ' хв' : '') : t + ' хв'; };
@@ -91,6 +92,7 @@ function onNote(now, from) { // пояснення до «Світло з'яви
   return 'За графіком увімкнення о ' + end(z) + ', дали на ' + mn(d) + ' пізніше';
 }
 function offNote(now) { // пояснення до «Світло зникло»: порівнюємо з відключенням за графіком
+  if (emergOn(dstr(now), Date.now())) return 'Екстрені відключення: графік зараз не діє';
   if (!db.sched.days[dstr(now)]) return '';
   const m = schedAbs(now), hm = t => { const o = lp(t); return o.hour + ':' + o.minute; }, end = z => (lp(z[1]).hour === '00' && lp(z[1]).minute === '00' && z[1] > z[0] ? '24:00' : hm(z[1]));
   const mn = ms => { const t = Math.round(Math.abs(ms) / 6e4); return t >= 60 ? Math.floor(t / 60) + ' год' + (t % 60 ? ' ' + t % 60 + ' хв' : '') : t + ' хв'; };
@@ -379,7 +381,7 @@ function state(aptQ) {
     // сесія почалась до цього оновлення: оцінка з погодинних даних (година початку — пропорційно)
     let k = 0; for (const [t, c, g] of A.hh || []) { if (t + 36e5 <= L.since) continue; const v = c + g; k += t >= L.since ? v : v * (t + 36e5 - L.since) / 36e5; }
     return { m: L.m, since: L.since, kwh: +k.toFixed(3) }; })();
-  return { ldays, obs, sess, forced: fm ? { m: fm.m, until: fm.until } : null, hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: ctar().day, ctar: ctar(), apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), ph: (() => { if (isDemo) { const t = now / 1000, k = [0.42, 1.18, 0.27].map((b, i) => Math.max(0.02, b + 0.12 * Math.sin(t / (7 + i * 2) + i) + 0.05 * Math.sin(t / (1.9 + i)))); return { a: k.map(x => Math.round(x * 1000 / 228 / 0.92 * 100) / 100), k: k.map(x => Math.round(x * 1000) / 1000) }; } const L = A && A.last; if (!L || now - L.ts >= STALE || !(L.c && L.c.length) ) return null; return { a: L.c, k: L.pk || [] }; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, ctyN, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { ldays, obs, sess, forced: fm ? { m: fm.m, until: fm.until } : null, hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: ctar().day, ctar: ctar(), apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), ph: (() => { if (isDemo) { const t = now / 1000, k = [0.42, 1.18, 0.27].map((b, i) => Math.max(0.02, b + 0.12 * Math.sin(t / (7 + i * 2) + i) + 0.05 * Math.sin(t / (1.9 + i)))); return { a: k.map(x => Math.round(x * 1000 / 228 / 0.92 * 100) / 100), k: k.map(x => Math.round(x * 1000) / 1000) }; } const L = A && A.last; if (!L || now - L.ts >= STALE || !(L.c && L.c.length) ) return null; return { a: L.c, k: L.pk || [] }; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, ctyN, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, emerg: { today: emergOn(td, now), tomorrow: emergOn(tm, now) }, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -582,6 +584,7 @@ function notifySched(dates, now, prev) { // prev: {дата: попередні 
 function pushSoon(now) {
   db.sched.soon = db.sched.soon || {}; const td = dstr(now), tm = dstr(now + 864e5), yd = dstr(now - 864e5);
   for (const [d, base] of [[td, mid(now)], [tm, mid(now) + 864e5]]) { const sg = db.sched.days[d] || [], prevD = db.sched.days[d === td ? yd : td] || [];
+    if (emergOn(d, now)) continue; // графік не діє — не попереджаємо за ним
     for (const q of sg) { const t = base + q[0] * 36e5, key = d + '|' + q[0];
       if (db.sched.soon[key] || !(now >= t - 30 * 6e4 && now < t)) continue;
       if (q[0] === 0 && prevD.length && prevD[prevD.length - 1][1] >= 24) continue;
@@ -888,16 +891,28 @@ function applySched(src, date, segs, now, pub) { // застосувати гр�
   db.sched.days[date] = segs; (db.sched.pub = db.sched.pub || {})[date] = pub || now; touch(); notifySched([date], now, { [date]: prev }); return true;
 }
 const YASNO = { region: E.YASNO_REGION || '3', dso: E.YASNO_DSO || '301', on: E.YASNO_SCHED !== '0', every: Math.max(20, +E.YASNO_POLL_SEC || 60), fails: 0, next: 0 };
+// екстрені відключення: лише коли «Ясно» прямо передає цей статус для нашої черги; без підтвердження понад годину — знімаємо позначку
+function emergOn(date, now) { const e = db.yasno && db.yasno.em && db.yasno.em[date]; return !!e && now - e.ts < 36e5; }
+function emergNotify(now, st) {
+  const Y = db.yasno, on = st === 'EmergencyShutdowns', td = dstr(now);
+  if (Y.emN === undefined) { Y.emN = on; return; } // перший запуск: запам'ятовуємо стан без сповіщення
+  if (on) { Y.emOff = 0; if (Y.emN) return; Y.emN = true; const t = '🚨 Введено екстрені відключення', b = 'Черга ' + db.sched.group + ' • графік зараз не діє, світло можуть вимикати будь-коли';
+    addFeed(t, b); pushTo(() => true, { k: 'sched', title: t, body: b, tag: 'emerg' }).catch(() => {}); return; }
+  if (!Y.emN || (Y.emOff = (Y.emOff || 0) + 1) < 2) return; // скасування — після двох відповідей поспіль
+  Y.emN = false; Y.emOff = 0; const sg = db.sched.days[td], t = '✅ Екстрені відключення скасовано', b = st === 'ScheduleApplies' && sg ? 'Знову діє графік на сьогодні: ' + fmtSegs(sg) : 'Черга ' + db.sched.group + ' • новий графік з’явиться, щойно його опублікують';
+  addFeed(t, b); pushTo(() => true, { k: 'sched', title: t, body: b, tag: 'emerg' }).catch(() => {});
+}
 async function yasnoSched() {
   const now = Date.now(); db.yasno = db.yasno || { upd: {} };
   try {
     const r = await fetch(`https://app.yasno.ua/api/blackout-service/public/shutdowns/regions/${YASNO.region}/dsos/${YASNO.dso}/planned-outages`, { headers: { 'user-agent': 'SvitloKomfort/1.0 (+https://gencomfort.up.railway.app)', accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
     if (!r.ok) throw new Error('Ясно: HTTP ' + r.status);
     const j = await r.json(), g = j[db.sched.group]; if (!g) throw new Error('Ясно: немає групи ' + db.sched.group);
-    const upd = Date.parse(g.updatedOn) || 0, changed = [];
+    const upd = Date.parse(g.updatedOn) || 0, changed = [], EM = db.yasno.em = db.yasno.em || {};
     for (const day of [g.today, g.tomorrow]) {
       if (!day || !day.date) continue; const date = day.date.slice(0, 10), st = day.status;
-      if (st === 'EmergencyShutdowns') { db.yasno.emerg = { date, ts: now }; continue; }
+      if (st === 'EmergencyShutdowns') { EM[date] = { ts: now, since: (EM[date] || {}).since || now }; continue; }
+      if (st) delete EM[date];
       if (st !== 'ScheduleApplies' || !Array.isArray(day.slots) || !day.slots.length) continue;
       const segs = []; for (const s of day.slots) if (s.type === 'Definite') { const a = s.start / 60, b = s.end / 60, l = segs[segs.length - 1]; if (l && Math.abs(l[1] - a) < 1e-6) l[1] = b; else segs.push([a, b]); }
       schedObserve('yasno', date, segs, now);
@@ -905,6 +920,8 @@ async function yasnoSched() {
       // застосовуємо лише нову публікацію самого «Ясно» (updatedOn змінився) або день без даних; застарілу відповідь не накладаємо на новіший пост каналу
       if (fresh || !had) if (applySched('yasno', date, segs, now, upd || now)) changed.push(date);
     }
+    if (g.today && g.today.date && g.today.date.slice(0, 10) === dstr(now) && g.today.status) emergNotify(now, g.today.status);
+    for (const k of Object.keys(EM)) if (k < dstr(now)) delete EM[k];
     db.yasno.seen = true; db.yasno.ts = now; db.yasno.ok = true; db.yasno.msg = changed.length ? 'Оновлено: ' + changed.join(', ') : 'Нових змін немає'; db.yasno.updatedOn = g.updatedOn; YASNO.fails = 0;
   } catch (e) { YASNO.fails++; db.yasno.ts = now; db.yasno.ok = false; db.yasno.msg = e.message || String(e); }
   schedSeen.yasno = true; touch();
