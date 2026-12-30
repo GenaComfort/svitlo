@@ -45,7 +45,7 @@ const flowAnim = (m, kw) => { const on = (m === 'city' || m === 'gen') && kw > 0
 const chev = `<span class="chev">${I('chev', 18)}</span>`;
 const aptRow = () => (S.st && S.apt ? S.st.apts.find(x => x.a === S.apt) : null);
 const sub = () => S.apt === 'info' ? 'Режим перегляду · <a class="lnk" href="#" data-a="gout">увійти в квартиру</a>' : `Квартира ${esc(S.apt)} · ` + (S.st && S.st.me ? '<a class="lnk" href="#" data-a="out">вийти</a>' : '<a class="lnk" href="#" data-a="chg">змінити</a>');
-const emT = () => !!(S.st && S.st.sched.emerg && S.st.sched.emerg.today), emM = () => !!(S.st && S.st.sched.emerg && S.st.sched.emerg.tomorrow);
+const emT = () => !!(S.st && S.st.sched.emerg && S.st.sched.emerg.today);
 const promT = () => { const p = S.st && S.st.sched.prom; return p ? `світло очікується ${p.kind}\u00a0${p.t}` : ''; };
 function nxt() { // коротко, щоб влізло в один рядок: обіцяний час замінює решту підказки
   const p = promT(), s = S.st, td = s.sched.today, n = nowH(); if (p && emT()) return `<b>Екстрені відключення</b> · ${p}`;
@@ -128,7 +128,7 @@ ${hasObs ? `<div class="ltot"><span class="t">Сьогодні</span><span class
   // далі за графіком
   const rows = []; if (td) for (const q of td.segs) { if (q[1] <= n) continue; if (q[0] <= n) rows.push(`<div class="nli nowr"><i class="dt dr"></i>Зараз без світла до ${hmS(q[1])}<em>ще ${du(q[1] - n)}</em></div>`); else rows.push(`<div class="nli"><i class="dt dr"></i>${t2(q[0])}–${hmS(q[1])}<em>без світла · через ${du(q[0] - n)}</em></div>`); }
   if (emT()) rows.unshift('<div class="nli"><i class="dt dr"></i>Екстрені відключення: графік зараз не діє</div>');
-  const nxtC = `<section class="c"><span class="h3">Далі за графіком</span>${rows.join('') || (td ? '<div class="nli"><i class="dt dg"></i>Сьогодні відключень більше немає</div>' : '')}<div class="nli"><b style="font-size:13.5px">Завтра${s.sched.tomorrowLabel ? ', ' + esc(s.sched.tomorrowLabel) : ''}</b><em>${emM() && !tm ? 'екстрені відключення' : tm ? (tm.segs.length ? tm.segs.map(q => t2(q[0]) + '–' + hmS(q[1])).join(' · ') : 'без відключень') : 'графік ще не опубліковано'}</em></div></section>`;
+  const nxtC = `<section class="c"><span class="h3">Далі за графіком</span>${rows.join('') || (td ? '<div class="nli"><i class="dt dg"></i>Сьогодні відключень більше немає</div>' : '')}<div class="nli"><b style="font-size:13.5px">Завтра${s.sched.tomorrowLabel ? ', ' + esc(s.sched.tomorrowLabel) : ''}</b><em>${tm ? (tm.segs.length ? tm.segs.map(q => t2(q[0]) + '–' + hmS(q[1])).join(' · ') : 'без відключень') : 'графік ще не опубліковано'}</em></div></section>`;
   // тиждень
   const L = (s.ldays || []), obsD = s.obs ? new Date(s.obs).toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' }) : null, mx = 1440;
   const wk = `<section class="c"><div class="row2"><span class="h3">За тиждень</span><span class="cap">години</span></div>${hasObs ? `<div class="wkb">${L.map(d => { const na = !obsD || d.d < obsD; return `<div>${na ? '<span class="na"></span>' : `<s style="height:${(d.g / mx * 100).toFixed(1)}%"></s><i style="height:${(d.c / mx * 100).toFixed(1)}%"></i>`}<em>${DWU[new Date(d.d + 'T12:00:00').getDay()]}</em></div>`; }).join('')}</div>${tlLeg().replace('ще попереду / немає даних', 'даних ще немає')}` : '<div class="nodat"><b>Даних ще немає</b>Статистика з’явиться, коли датчик пропрацює хоча б добу</div>'}</section>`;
@@ -372,7 +372,7 @@ function openDlg() {
     if (cur) now = `<div class="nw"><i class="dt" style="background:var(--red)"></i><span>Зараз за графіком: <b>світла немає, до ${t2(cur[1] % 24)}</b></span></div>`;
     else { const nx = td.segs.find(q => q[0] > n); now = `<div class="nw"><i class="dt" style="background:var(--ok-dot)"></i><span>Зараз за графіком: <b>${nx ? 'світло є, до ' + t2(nx[0]) : 'світло є до кінця доби'}</b></span></div>`; }
   }
-  dlg.innerHTML = `<div class="sheet"><div class="grab"></div><div class="top"><div><h2>Графік відключень</h2><span class="chip">Група ${esc(s.sched.group)}</span></div><button class="x" data-a="x" aria-label="Закрити">${I('x')}</button></div>${dim(a, emT(), 'За даними «Ясно» графік зараз не діє, світло можуть вимикати будь-коли.' + (td ? ' Нижче — опублікований графік на сьогодні.' : ''))}${dim(b, emM(), 'За даними «Ясно» на завтра теж діють екстрені відключення.' + (tm ? ' Нижче — опублікований графік.' : ''))}${now}</div>`;
+  dlg.innerHTML = `<div class="sheet"><div class="grab"></div><div class="top"><div><h2>Графік відключень</h2><span class="chip">Група ${esc(s.sched.group)}</span></div><button class="x" data-a="x" aria-label="Закрити">${I('x')}</button></div>${dim(a, emT(), 'За даними «Ясно» графік зараз не діє, світло можуть вимикати будь-коли.' + (td ? ' Нижче — опублікований графік на сьогодні.' : ''))}${b}${now}</div>`;
   if (!dlg.open) dlg.showModal();
 }
 
