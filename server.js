@@ -925,11 +925,13 @@ async function tgChannel(ch, now) {
     const r = await fetch('https://t.me/s/' + ch, { headers: { 'user-agent': 'Mozilla/5.0 svitlo' }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('t.me: HTTP ' + r.status);
     const posts = tgPhotos(await r.text()); if (!posts.length) throw new Error('постів не знайдено');
     R.posts = posts.length; let k = 0; if (!tgDiag[ch]) { tgDiag[ch] = 1; console.log('TGCH ' + ch + ' останній оброблений ' + R.last + '; пости: ' + posts.map(p => p.id + ':' + p.photos.length).join(' ')); if (!R.last) posts.filter(p => /груп|черг/i.test(p.text) && /\d:\d\d/.test(p.text)).slice(-6).forEach(p => console.log('TGSEE ' + ch + '/' + p.id + ' ' + JSON.stringify(p.text.slice(0, 900)))); }
-    for (const p of posts) { if (p.id <= R.last) continue;
-      if (p.ts && now - p.ts < 36 * 36e5 && p.text) { const cd = [-1, 0, 1].map(x => dstr(p.ts + x * 864e5)), sg = TXT.sched(p.text, db.sched.group), dt = sg && OCR.textDate(p.text, cd), pr = TXT.promise(p.text, db.sched.group);
-        if (sg && dt && dt >= dstr(now)) { R.read = { ts: now, post: p.id, pts: p.ts, date: dt, txt: segsText(sg), res: tgApply(dt, sg, Math.min(p.ts, now), now), size: 'текст' }; console.log('TGTXT ' + ch + '/' + p.id + ' ' + JSON.stringify(R.read)); }
-        if (pr) { let at = mid(p.ts) + pr.h * 36e5; if (at < p.ts - 30 * 6e4) at += 864e5; if (at - p.ts < 20 * 36e5) { console.log('TGPROM ' + ch + '/' + p.id + ' ' + pr.kind + ' ' + hhmm(pr.h)); if (!db.prom || p.ts >= db.prom.pts) db.prom = { ch, post: p.id, pts: p.ts, kind: pr.kind, h: pr.h, at }; } } }
-      if (p.ts && now - p.ts < 36 * 36e5) for (const u of p.photos) { if (++k > 12) break;
+    R.tx = R.tx || {}; for (const id of Object.keys(R.tx)) if (+id < posts[0].id) delete R.tx[id];
+    for (const p of posts) { const cd = [-1, 0, 1].map(x => dstr(p.ts + x * 864e5)), sg = p.text ? TXT.sched(p.text, db.sched.group) : null, dt = sg && OCR.textDate(p.text, cd), pr = p.text ? TXT.promise(p.text, db.sched.group) : null, key = JSON.stringify([sg && dt ? dt : 0, sg, pr]), edited = p.id <= R.last && R.tx[p.id] !== undefined && R.tx[p.id] !== key;
+      const ets = edited ? now : p.ts; R.tx[p.id] = key; if (p.id <= R.last && !edited) continue; // відредагований пост читаємо ще раз
+      if (p.ts && now - p.ts < 36 * 36e5 && p.text) {
+        if (sg && dt && dt >= dstr(now)) { R.read = { ts: now, post: p.id, pts: ets, date: dt, txt: segsText(sg), res: tgApply(dt, sg, Math.min(ets, now), now), size: 'текст' }; console.log('TGTXT ' + ch + '/' + p.id + ' ' + JSON.stringify(R.read)); }
+        if (pr) { let at = mid(p.ts) + pr.h * 36e5; if (at < ets - 30 * 6e4) at += 864e5; if (at - ets < 20 * 36e5) { console.log('TGPROM ' + ch + '/' + p.id + ' ' + pr.kind + ' ' + hhmm(pr.h)); if (!db.prom || ets >= db.prom.pts) db.prom = { ch, post: p.id, pts: ets, kind: pr.kind, h: pr.h, at }; } } }
+      if (p.ts && now - p.ts < 36 * 36e5 && !edited) for (const u of p.photos) { if (++k > 12) break;
         const q = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!q.ok) throw new Error('фото: HTTP ' + q.status); if (+(q.headers.get('content-length') || 0) > 6e6) continue;
         const b = Buffer.from(await q.arrayBuffer()), sz = OCR.jpegSize(b); if (b.length > 6e6 || !OCR.looksLike(sz)) { console.log('TGSKIP ' + ch + '/' + p.id + ' ' + (sz ? sz.w + 'x' + sz.h : 'не JPEG ' + b.subarray(0, 4).toString('hex')) + ' ' + b.length); continue; }
         try { const g = await OCR.read(b, group, [-1, 0, 1].map(x => dstr((p.ts || now) + x * 864e5)), p.text); let res = 'day';
@@ -937,7 +939,7 @@ async function tgChannel(ch, now) {
           R.read = { ts: now, post: p.id, pts: p.ts, date: g.date, txt: segsText(g.segs), res, size: sz.w + 'x' + sz.h }; delete R.bad;
         } catch (e) { if (e.tool) throw e; R.bad = { ts: now, post: p.id, msg: String(e.message).slice(0, 120), size: sz.w + 'x' + sz.h }; }
         console.log('TGIMG ' + ch + '/' + p.id + ' ' + JSON.stringify(R.bad || R.read)); }
-      R.last = p.id; }
+      R.last = Math.max(R.last, p.id); }
     R.ts = now; R.ok = true; delete R.err;
   } catch (e) { console.log('TGERR ' + ch + ' ' + (e.message || e)); R.ts = now; R.ok = false; R.err = String(e.message || e).slice(0, 120); }
   touch(); }

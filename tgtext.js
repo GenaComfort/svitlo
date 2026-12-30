@@ -11,7 +11,7 @@ exports.promise = (t, group) => { // → { kind: 'до' | 'після' | 'бли
     const k = q[1].toLowerCase(); out = { kind: k === 'до' || k === 'після' || k === 'з' ? k : 'близько', h: +q[2] % 24 + q[3] / 60 }; });
   return out; };
 exports.sched = (t, group) => { // → інтервали без світла для групи або null
-  if (!/відключ|вимкн|ГПВ|без світла|світла не буде/i.test(t) || /світло (?:буде|є)|години зі світлом|графік увімкн/i.test(t)) return null;
+  if (!/відключ|вимкн|ГПВ|без світла|світла (?:не буде|немає|нема)/i.test(t) || /світло (?:буде|є)|години зі світлом|графік увімкн/i.test(t)) return null;
   const L = t.split('\n').map(s => s.trim()).filter(Boolean), H = new RegExp('^[^\\dа-яіїєґ]*(?:(?:груп|черг)[а-яіїє]*\\s*(?:ДТЕК\\s*)?)?№?\\s*(' + LIST + ')(?!\\d|:\\d)\\s*(груп[а-яіїє]*|черг[а-яіїє]*)?\\s*(?:ДТЕК)?\\s*(?:[:—–-]|$)', 'i');
   const RG = /(\d{1,2}):(\d{2})\s*(?:[-–—]|до)\s*(\d{1,2}):(\d{2})/g, blocks = [];
   for (const s of L) { const m = H.exec(s), named = m && (/груп|черг/i.test(m[0]) || /\.\d/.test(m[1])); if (named) blocks.push({ list: m[1], s: s.slice(m[0].length) }); else if (blocks.length) blocks[blocks.length - 1].s += ' ' + s; }
