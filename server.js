@@ -550,6 +550,9 @@ if (!db.cnInit1) { for (const A of Object.values(db.apts)) { let n = 0; for (con
 if (!db.fixSeg1225) { const D = ((db.sched || {}).days || {})['2026-12-25']; if (D) for (const z of D) if (z[0] > 10.2 && z[0] < 10.4) z[0] = 10; db.fixSeg1225 = Date.now(); dirty = true; }
 for (let i = 1; i < db.periods.length; i++) { const a = db.periods[i - 1], b = db.periods[i]; if (a.src === b.src && a.e != null && b.s < a.e) { b.s = b.e == null ? a.e : Math.min(a.e, b.e); dirty = true; } } // паузи генератора: однакові відрізки не накладаються
 if (db.lastReal && db.lastReal.m === db.mode && db.lastReal.since < db.modeSince) { db.modeSince = db.lastReal.since; dirty = true; }
+if (!db.tgOff1) { const td = dstr(Date.now()), L = db.schedLog || [], S = db.sched, bad = []; // канал зламано: графіки, які приніс лише він і «Ясно» не підтвердило, прибираємо — «Ясно» завантажить свої
+  for (const d of Object.keys(S.days || {})) if (d >= td && L.some(x => x.date === d && x.first && x.first.src === 'tg' && !x.second)) { bad.push(d); delete S.days[d]; if (S.pub) delete S.pub[d]; }
+  db.schedLog = L.filter(x => x.first && x.first.src === 'yasno' || x.second); delete db.auto; delete db.schedIds; db.tgOff1 = { ts: Date.now(), bad }; dirty = true; }
 if (!db.seedDev1) { db.mqttDevs = db.mqttDevs || {}; const t = Date.now();
   if (!db.mqttDevs['1862274548']) db.mqttDevs['1862274548'] = { role: 'city', apt: '', ts: t };
   if (db.apts['2/34'] && !db.mqttDevs['1828738048']) db.mqttDevs['1828738048'] = { role: 'apt', apt: '2/34', ts: t };
@@ -838,7 +841,8 @@ const server = http.createServer((req, res) => { handle(req, res).catch(e => { i
 
 
 // ---------- автозавантаження графіка з публічного Telegram-каналу ----------
-const TG_CH = E.TG_CHANNEL || 'dnipro_svitlo_voda', AUTO_ON = E.AUTO_SCHED !== '0';
+// каналу за замовчуванням немає (попередній зламано): графік беремо лише з API «Ясно»
+const TG_CH = E.TG_CHANNEL || '', AUTO_ON = E.AUTO_SCHED !== '0';
 const MONTHS_UK = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня'];
 const unent = t => t.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&');
 function tgPosts(html) {
@@ -876,7 +880,7 @@ const schedSeen = { tg: false, yasno: false }, SRC_NAME = { tg: 'Telegram', yasn
 const segsText = sg => sg && sg.length ? sg.map(q => hhmm(q[0]) + '–' + hhmm(q[1])).join(' ') : 'без відключень';
 function schedObserve(src, date, segs, ts) { // журнал: хто з джерел першим приніс цю версію графіка і з якою затримкою другий
   db.schedLog = db.schedLog || []; const sig = JSON.stringify(segs); let e = db.schedLog.find(x => x.date === date && x.sig === sig);
-  if (!e) { e = { date, sig, txt: segsText(segs), first: { src, ts }, second: null, init: !(schedSeen.tg && schedSeen.yasno) }; db.schedLog.push(e); if (db.schedLog.length > 40) db.schedLog.shift(); touch(); }
+  if (!e) { e = { date, sig, txt: segsText(segs), first: { src, ts }, second: null, init: !((schedSeen.tg || !TG_CH) && schedSeen.yasno) }; db.schedLog.push(e); if (db.schedLog.length > 40) db.schedLog.shift(); touch(); }
   else if (!e.second && e.first.src !== src) { e.second = { src, ts }; touch(); }
 }
 // канали часто публікують лише «що лишилося на сьогодні» (минулі відключення зникають зі списку) — це не зміна графіка:
@@ -930,6 +934,7 @@ async function yasnoLoop() { // раз на YASNO_POLL_SEC; після поми�
   await yasnoSched(); const mul = [1, 2, 5, 15][Math.min(YASNO.fails, 3)]; setTimeout(yasnoLoop, YASNO.every * 1000 * mul);
 }
 async function autoSched() {
+  if (!TG_CH) return { ok: true, msg: 'Telegram вимкнено' };
   const now = Date.now(); db.auto = db.auto || {}; db.schedIds = db.schedIds || {};
   try {
     const r = await fetch('https://t.me/s/' + TG_CH, { headers: { 'user-agent': 'Mozilla/5.0 svitlo' }, signal: AbortSignal.timeout(15000) });
@@ -994,7 +999,7 @@ function tick() {
 }
 setInterval(tick, 30000);
 setInterval(() => { const now = Date.now(); setMode(effMode(now), now); }, 2000); // швидка перевірка режиму (мовчання D101)
-if (AUTO_ON) { setTimeout(autoSched, 5000); setInterval(autoSched, Math.max(60, +E.TG_POLL_SEC || 120) * 1000); } if (YASNO.on && AUTO_ON) setTimeout(yasnoLoop, 8000); process.on('SIGTERM', () => { save(); process.exit(0); });
+if (AUTO_ON && TG_CH) { setTimeout(autoSched, 5000); setInterval(autoSched, Math.max(60, +E.TG_POLL_SEC || 120) * 1000); } if (YASNO.on && AUTO_ON) setTimeout(yasnoLoop, 8000); process.on('SIGTERM', () => { save(); process.exit(0); });
 
 // ---------- DEMO: тестові дані та імітація датчиків ----------
 function demo() {
