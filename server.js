@@ -893,6 +893,7 @@ async function yasnoSched() {
     }
     if (g.today && g.today.date && g.today.date.slice(0, 10) === dstr(now) && g.today.status) emergNotify(now, g.today.status);
     for (const k of Object.keys(EM)) if (k < dstr(now)) delete EM[k];
+    { const sm = [g.today, g.tomorrow].map(d => d ? (d.date || '').slice(0, 10) + ' ' + d.status + ' ' + (d.slots || []).filter(x => x.type === 'Definite').map(x => hhmm(x.start / 60) + '–' + hhmm(x.end / 60)).join(' ') : '—').join(' | ') + ' | ' + g.updatedOn; if (sm !== YASNO.sm) { YASNO.sm = sm; console.log('YASNO ' + sm); } }
     db.yasno.seen = true; db.yasno.ts = now; db.yasno.ok = true; db.yasno.msg = changed.length ? 'Оновлено: ' + changed.join(', ') : 'Нових змін немає'; db.yasno.updatedOn = g.updatedOn; YASNO.fails = 0;
   } catch (e) { YASNO.fails++; db.yasno.ts = now; db.yasno.ok = false; db.yasno.msg = e.message || String(e); }
   schedSeen.yasno = true; touch();
@@ -914,16 +915,17 @@ function tgApply(date, segs, ts, now) { // повертає: applied | same | ol
   if (cur && JSON.stringify(cur) === sig) return 'same';
   if (cur && (seen || ts <= pub)) return 'old'; // повтор попередньої версії або пост старіший за чинний графік
   return applySched('tg', date, segs, now, ts) ? 'applied' : 'same'; }
+const tgDiag = {};
 async function tgChannel(ch, now) {
   const R = db.tgImg[ch] = db.tgImg[ch] || { last: 0 }, group = parseInt(db.sched.group, 10);
   try {
     const r = await fetch('https://t.me/s/' + ch, { headers: { 'user-agent': 'Mozilla/5.0 svitlo' }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('t.me: HTTP ' + r.status);
     const posts = tgPhotos(await r.text()); if (!posts.length) throw new Error('постів не знайдено');
-    R.posts = posts.length; let k = 0;
+    R.posts = posts.length; let k = 0; if (!tgDiag[ch]) { tgDiag[ch] = 1; console.log('TGCH ' + ch + ' останній оброблений ' + R.last + '; пости: ' + posts.map(p => p.id + ':' + p.photos.length).join(' ')); }
     for (const p of posts) { if (p.id <= R.last) continue;
       if (p.ts && now - p.ts < 36 * 36e5) for (const u of p.photos) { if (++k > 12) break;
         const q = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!q.ok) throw new Error('фото: HTTP ' + q.status); if (+(q.headers.get('content-length') || 0) > 6e6) continue;
-        const b = Buffer.from(await q.arrayBuffer()), sz = OCR.jpegSize(b); if (b.length > 6e6 || !OCR.looksLike(sz)) continue;
+        const b = Buffer.from(await q.arrayBuffer()), sz = OCR.jpegSize(b); if (b.length > 6e6 || !OCR.looksLike(sz)) { console.log('TGSKIP ' + ch + '/' + p.id + ' ' + (sz ? sz.w + 'x' + sz.h : 'не JPEG ' + b.subarray(0, 4).toString('hex')) + ' ' + b.length); continue; }
         try { const g = await OCR.read(b, group, [-1, 0, 1].map(x => dstr((p.ts || now) + x * 864e5))); let res = 'day';
           if (g.date === dstr(now) || g.date === dstr(now + 864e5)) res = tgApply(g.date, g.segs, Math.min(p.ts, now), now);
           R.read = { ts: now, post: p.id, pts: p.ts, date: g.date, txt: segsText(g.segs), res, size: sz.w + 'x' + sz.h }; delete R.bad;
@@ -931,8 +933,9 @@ async function tgChannel(ch, now) {
         console.log('TGIMG ' + ch + '/' + p.id + ' ' + JSON.stringify(R.bad || R.read)); }
       R.last = p.id; }
     R.ts = now; R.ok = true; delete R.err;
-  } catch (e) { R.ts = now; R.ok = false; R.err = String(e.message || e).slice(0, 120); }
+  } catch (e) { console.log('TGERR ' + ch + ' ' + (e.message || e)); R.ts = now; R.ok = false; R.err = String(e.message || e).slice(0, 120); }
   touch(); }
+if (!db.tgRe1) { db.tgRe1 = 1; if (db.tgImg && db.tgImg.avariykaaa) db.tgImg.avariykaaa.last = 0; dirty = true; } // перечитати канал один раз
 let tgBusy = false;
 async function autoSched() { // картинки з графіком у публічних Telegram-каналах
   db.tgImg = db.tgImg || {}; if (tgBusy) return db.tgImg; tgBusy = true;
