@@ -691,7 +691,7 @@ async function handle(req, res) {
   }
   if (p.startsWith('/api/admin/')) {
     if (!isAdm()) return send(res, 401, { error: 'admin' });
-    if (p === '/api/admin/info') { const now = Date.now(), SB = Object.values(db.subs || {}), subsN = { guest: SB.filter(x => x.apt === GUEST).length, apt: SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).length, aptN: new Set(SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).map(x => x.apt)).size, owner: SB.filter(x => x.owner).length }; return send(res, 200, { subsN, svc: db.svc || { every: 220, last: null }, ctar: ctar(), nogen: Object.keys(db.apts).filter(a => db.apts[a].nogen).sort(cmpA), mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, channel: TG_CH, yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), fuel: fuelOut(now), mqtt: mqttInfo() }); }
+    if (p === '/api/admin/info') { const now = Date.now(), SB = Object.values(db.subs || {}), subsN = { guest: SB.filter(x => x.apt === GUEST).length, apt: SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).length, aptN: new Set(SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).map(x => x.apt)).size, owner: SB.filter(x => x.owner).length }; return send(res, 200, { subsN, svc: db.svc || { every: 220, last: null }, ctar: ctar(), nogen: Object.keys(db.apts).filter(a => db.apts[a].nogen).sort(cmpA), mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, tgImg: TG_IMG.map(c => ({ c, ...((db.tgImg || {})[c] || {}) })), yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), fuel: fuelOut(now), mqtt: mqttInfo() }); }
     if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
     if (p === '/api/admin/month' && M === 'GET') { const m = db.months[u.searchParams.get('id') || '']; return m ? send(res, 200, m) : send(res, 404, { error: 'Місяць не знайдено' }); }
     if (p === '/api/admin/month' && M === 'POST') {
@@ -841,46 +841,13 @@ const server = http.createServer((req, res) => { handle(req, res).catch(e => { i
 
 
 // ---------- автозавантаження графіка з публічного Telegram-каналу ----------
-// каналу за замовчуванням немає (попередній зламано): графік беремо лише з API «Ясно»
-const TG_CH = E.TG_CHANNEL || '', AUTO_ON = E.AUTO_SCHED !== '0';
-const MONTHS_UK = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня'];
-const unent = t => t.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&');
-function tgPosts(html) {
-  const out = [];
-  for (const blk of html.split('tgme_widget_message_wrap').slice(1)) {
-    const id = (blk.match(/data-post="[^"\/]+\/(\d+)"/) || [])[1], tm = (blk.match(/<time[^>]*datetime="([^"]+)"/) || [])[1];
-    const m = blk.match(/class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/); if (!id || !m) continue;
-    const text = unent(m[1].replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div)>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/[ \t]+/g, ' ');
-    out.push({ id: +id, ts: tm ? Date.parse(tm) : Date.now(), text });
-  }
-  return out;
-}
-// Повертає { date:'YYYY-MM-DD', segs:[[start,end],...] } або null
-function parseGroupPost(p, group) {
-  const lines = p.text.split('\n').map(x => x.trim()), anyQ = /^\W*\d{1,2}\.\d(?:\s*(?:,|та|і|и|\/|-)\s*\d{1,2}\.\d)*\s*черг/i;
-  // рядок може перелічувати кілька черг: «5.1, 15.1 та 16.1 черги»
-  const re = { test: l => anyQ.test(l) && (l.replace(/черг.*/i, '').match(/\d{1,2}\.\d/g) || []).includes(group) };
-  const i0 = lines.findIndex(l => re.test(l)); if (i0 < 0) return null;
-  const firstQ = lines.findIndex(l => anyQ.test(l)), head = lines.slice(0, firstQ < 0 ? i0 : firstQ).join(' ');
-  const yr = +dstr(p.ts).slice(0, 4); let mo, dy;
-  const a = head.match(new RegExp('(\\d{1,2})\\s+(' + MONTHS_UK.join('|') + ')', 'i')), b = head.match(/(\d{1,2})\.(\d{2})(?!\d)/);
-  if (a) { dy = +a[1]; mo = MONTHS_UK.indexOf(a[2].toLowerCase()) + 1; } else if (b) { dy = +b[1]; mo = +b[2]; } else return null;
-  if (mo < 1 || mo > 12 || dy < 1 || dy > 31) return null;
-  const pm = +dstr(p.ts).slice(5, 7), year = mo + 6 < pm ? yr + 1 : mo - 6 > pm ? yr - 1 : yr;
-  const segs = [], TR = /(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})/g;
-  for (let i = i0; i < lines.length && (i === i0 || !anyQ.test(lines[i])); i++) {
-    const ln = i === i0 ? lines[i].replace(/^.*?черг\S*/i, '') : lines[i];
-    for (const t of ln.matchAll(TR)) { const s0 = +t[1] + t[2] / 60; let e0 = +t[3] + t[4] / 60; if (e0 === 0) e0 = 24; segs.push([s0, e0 > s0 ? e0 : 24]); }
-  }
-  if (!segs.length) return null;
-  return { date: year + '-' + String(mo).padStart(2, '0') + '-' + String(dy).padStart(2, '0'), segs };
-}
+const AUTO_ON = E.AUTO_SCHED !== '0', TG_IMG = (E.TG_IMG_CHANNELS != null ? E.TG_IMG_CHANNELS : 'avariykaaa,truexadnepr').split(',').map(x => x.trim()).filter(x => /^\w{4,40}$/.test(x));
 // ---------- джерела графіка: Telegram-канал і API «Ясно» (хто перший — той і застосовує) ----------
 const schedSeen = { tg: false, yasno: false }, SRC_NAME = { tg: 'Telegram', yasno: 'Ясно' };
 const segsText = sg => sg && sg.length ? sg.map(q => hhmm(q[0]) + '–' + hhmm(q[1])).join(' ') : 'без відключень';
 function schedObserve(src, date, segs, ts) { // журнал: хто з джерел першим приніс цю версію графіка і з якою затримкою другий
   db.schedLog = db.schedLog || []; const sig = JSON.stringify(segs); let e = db.schedLog.find(x => x.date === date && x.sig === sig);
-  if (!e) { e = { date, sig, txt: segsText(segs), first: { src, ts }, second: null, init: !((schedSeen.tg || !TG_CH) && schedSeen.yasno) }; db.schedLog.push(e); if (db.schedLog.length > 40) db.schedLog.shift(); touch(); }
+  if (!e) { e = { date, sig, txt: segsText(segs), first: { src, ts }, second: null, init: !((schedSeen.tg || !TG_IMG.length) && schedSeen.yasno) }; db.schedLog.push(e); if (db.schedLog.length > 40) db.schedLog.shift(); touch(); }
   else if (!e.second && e.first.src !== src) { e.second = { src, ts }; touch(); }
 }
 // канали часто публікують лише «що лишилося на сьогодні» (минулі відключення зникають зі списку) — це не зміна графіка:
@@ -933,25 +900,43 @@ async function yasnoSched() {
 async function yasnoLoop() { // раз на YASNO_POLL_SEC; після помилок інтервал росте (1 → 2 → 5 → 15 хв) і повертається після успіху
   await yasnoSched(); const mul = [1, 2, 5, 15][Math.min(YASNO.fails, 3)]; setTimeout(yasnoLoop, YASNO.every * 1000 * mul);
 }
-async function autoSched() {
-  if (!TG_CH) return { ok: true, msg: 'Telegram вимкнено' };
-  const now = Date.now(); db.auto = db.auto || {}; db.schedIds = db.schedIds || {};
+const OCR = require('./ocr');
+function tgPhotos(html) { // публічна сторінка t.me/s/<канал> → [{ id, ts, photos }]; тексти постів не читаємо
+  const out = [];
+  for (const blk of html.split('tgme_widget_message_wrap').slice(1)) {
+    const id = +(blk.match(/data-post="[^"\/]+\/(\d+)"/) || [])[1]; if (!id) continue; const tm = [...blk.matchAll(/<time[^>]*datetime="([^"]+)"/g)].pop();
+    const photos = [...blk.matchAll(/class="[^"]*tgme_widget_message_photo_wrap[^>]*?background-image:\s*url\((?:'|&#39;|&quot;)?(https:\/\/[^'")&]+)/g)].map(m => m[1]).filter(u => { try { return /(^|\.)(telesco\.pe|telegram-cdn\.org)$/.test(new URL(u).hostname); } catch (e) { return false; } });
+    out.push({ id, ts: tm ? Date.parse(tm[1]) || 0 : 0, photos }); }
+  return out.sort((a, b) => a.id - b.id); }
+function tgApply(date, segs, ts, now) { // повертає: applied | same | old
+  const cur = db.sched.days[date], sig = JSON.stringify(segs), seen = (db.schedLog || []).some(x => x.date === date && x.sig === sig), pub = ((db.sched.pub || {})[date]) || 0;
+  schedObserve('tg', date, segs, ts);
+  if (cur && JSON.stringify(cur) === sig) return 'same';
+  if (cur && (seen || ts <= pub)) return 'old'; // повтор попередньої версії або пост старіший за чинний графік
+  return applySched('tg', date, segs, now, ts) ? 'applied' : 'same'; }
+async function tgChannel(ch, now) {
+  const R = db.tgImg[ch] = db.tgImg[ch] || { last: 0 }, group = parseInt(db.sched.group, 10);
   try {
-    const r = await fetch('https://t.me/s/' + TG_CH, { headers: { 'user-agent': 'Mozilla/5.0 svitlo' }, signal: AbortSignal.timeout(15000) });
-    if (!r.ok) throw new Error('t.me: HTTP ' + r.status);
-    const posts = tgPosts(await r.text()), group = db.sched.group, today = dstr(now), upd = [], prev = {};
-    const latest = {};
-    for (const p of posts.sort((x, y) => x.id - y.id)) {
-      const g = parseGroupPost(p, group); if (!g || g.date < today) continue; latest[g.date] = { g, p };
-      if ((db.schedIds[g.date] || 0) < p.id) { if (!(g.date in prev)) prev[g.date] = db.sched.days[g.date]; db.sched.days[g.date] = mergeToday(g.date, db.sched.days[g.date], g.segs, now); (db.sched.pub = db.sched.pub || {})[g.date] = Math.min(p.ts || now, now); db.schedIds[g.date] = p.id; upd.push(g.date); }
-    }
-    for (const { g, p } of Object.values(latest)) schedObserve('tg', g.date, g.segs, Math.min(p.ts || now, now));
-    schedSeen.tg = true;
-    db.auto = { ts: now, ok: true, posts: posts.length, upd: [...new Set(upd)], msg: upd.length ? 'Оновлено: ' + [...new Set(upd)].join(', ') : 'Нових змін немає' };
-    if (upd.length) { touch(); notifySched([...new Set(upd)], now, prev); }
-  } catch (e) { db.auto = { ts: now, ok: false, msg: e.message || String(e), posts: 0, upd: [] }; }
-  touch(); save(); return db.auto;
-}
+    const r = await fetch('https://t.me/s/' + ch, { headers: { 'user-agent': 'Mozilla/5.0 svitlo' }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('t.me: HTTP ' + r.status);
+    const posts = tgPhotos(await r.text()); if (!posts.length) throw new Error('постів не знайдено');
+    R.posts = posts.length; let k = 0;
+    for (const p of posts) { if (p.id <= R.last) continue;
+      if (p.ts && now - p.ts < 36 * 36e5) for (const u of p.photos) { if (++k > 12) break;
+        const q = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!q.ok) throw new Error('фото: HTTP ' + q.status); if (+(q.headers.get('content-length') || 0) > 6e6) continue;
+        const b = Buffer.from(await q.arrayBuffer()), sz = OCR.jpegSize(b); if (b.length > 6e6 || !OCR.looksLike(sz)) continue;
+        try { const g = await OCR.read(b, group, [-1, 0, 1].map(x => dstr((p.ts || now) + x * 864e5))); let res = 'day';
+          if (g.date === dstr(now) || g.date === dstr(now + 864e5)) res = tgApply(g.date, g.segs, Math.min(p.ts, now), now);
+          R.read = { ts: now, post: p.id, pts: p.ts, date: g.date, txt: segsText(g.segs), res, size: sz.w + 'x' + sz.h }; delete R.bad;
+        } catch (e) { if (e.tool) throw e; R.bad = { ts: now, post: p.id, msg: String(e.message).slice(0, 120), size: sz.w + 'x' + sz.h }; }
+        console.log('TGIMG ' + ch + '/' + p.id + ' ' + JSON.stringify(R.bad || R.read)); }
+      R.last = p.id; }
+    R.ts = now; R.ok = true; delete R.err;
+  } catch (e) { R.ts = now; R.ok = false; R.err = String(e.message || e).slice(0, 120); }
+  touch(); }
+let tgBusy = false;
+async function autoSched() { // картинки з графіком у публічних Telegram-каналах
+  db.tgImg = db.tgImg || {}; if (tgBusy) return db.tgImg; tgBusy = true;
+  try { for (const ch of TG_IMG) await tgChannel(ch, Date.now()); schedSeen.tg = true; save(); } finally { tgBusy = false; } return db.tgImg; }
 
 // ---------- демо-квартира 0/0: симуляція, ніде не враховується ----------
 const DEMO_ID = '0/0', DEMO_ON = E.DEMO_APT !== '0', DEMO2 = '0/1'; // 0/1 — демо квартири без генератора
@@ -999,7 +984,7 @@ function tick() {
 }
 setInterval(tick, 30000);
 setInterval(() => { const now = Date.now(); setMode(effMode(now), now); }, 2000); // швидка перевірка режиму (мовчання D101)
-if (AUTO_ON && TG_CH) { setTimeout(autoSched, 5000); setInterval(autoSched, Math.max(60, +E.TG_POLL_SEC || 120) * 1000); } if (YASNO.on && AUTO_ON) setTimeout(yasnoLoop, 8000); process.on('SIGTERM', () => { save(); process.exit(0); });
+if (AUTO_ON && TG_IMG.length) { setTimeout(autoSched, 20000); setInterval(autoSched, Math.max(60, +E.TG_POLL_SEC || 120) * 1000); } if (YASNO.on && AUTO_ON) setTimeout(yasnoLoop, 8000); process.on('SIGTERM', () => { save(); process.exit(0); });
 
 // ---------- DEMO: тестові дані та імітація датчиків ----------
 function demo() {
@@ -1021,13 +1006,4 @@ function demo() {
 }
 if (DEMO) demo();
 demoInit();
-// одноразова діагностика: код сторінки графіка групи (публічна сторінка) у журнал сервера, щоб написати її читання
-if (!db.euDiag1) setTimeout(async () => { db.euDiag1 = Date.now(); touch();
-  const B = 'https://dnipro.energy-ua.info', H = { headers: { 'user-agent': 'SvitloKomfort/1.0 (+https://gencomfort.up.railway.app)' } }, get = async u => { const r = await fetch(u, { ...H, signal: AbortSignal.timeout(20000) }); return { st: r.status, t: await r.text() }; };
-  const out = (tag, t) => { for (let i = 0, k = 0; i < t.length && k < 40; i += 2500, k++) console.log('EUDIAG ' + tag + ' ' + String(k).padStart(2, '0') + ' ' + t.slice(i, i + 2500)); };
-  try { const { st, t } = await get(B + '/grupa/15'); console.log('EUDIAG status ' + st + ' len ' + t.length);
-    out('html', t.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<svg[\s\S]*?<\/svg>/gi, '').replace(/\s+/g, ' '));
-    const js = [...t.matchAll(/<script[^>]+src="([^"]+)"/gi)].map(m => new URL(m[1], B).href).filter(u => u.startsWith(B + '/') && !/cdn-cgi/.test(u)).slice(0, 4);
-    for (const u of js) { const q = await get(u); console.log('EUDIAG js ' + u + ' ' + q.st + ' len ' + q.t.length); if (q.t.length < 40000) out('js', q.t.replace(/\s+/g, ' ')); }
-  } catch (e) { console.log('EUDIAG error ' + (e.message || e)); } }, 12000);
 server.listen(PORT, () => console.log(`Світло запущено на порту ${PORT}${DEMO ? ' (DEMO)' : ''}; дані: ${DATA}`));
