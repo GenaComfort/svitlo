@@ -47,7 +47,10 @@ const aptRow = () => (S.st && S.apt ? S.st.apts.find(x => x.a === S.apt) : null)
 const sub = () => S.apt === 'info' ? 'Режим перегляду · <a class="lnk" href="#" data-a="gout">увійти в квартиру</a>' : `Квартира ${esc(S.apt)} · ` + (S.st && S.st.me ? '<a class="lnk" href="#" data-a="out">вийти</a>' : '<a class="lnk" href="#" data-a="chg">змінити</a>');
 const emT = () => !!(S.st && S.st.sched.emerg && S.st.sched.emerg.today), emM = () => !!(S.st && S.st.sched.emerg && S.st.sched.emerg.tomorrow);
 const promT = () => { const p = S.st && S.st.sched.prom; return p ? `світло очікується ${p.kind} ${p.t}` : ''; };
-function nxt() { const x = nxt0(), p = promT(); return p ? (x ? x + ' · ' : '') + `<b>${p}</b>` : x; }
+function nxt() { // коротко, щоб влізло в один рядок: обіцяний час замінює решту підказки
+  const p = promT(), s = S.st, td = s.sched.today, n = nowH(); if (p && emT()) return `<b>Екстрені</b> · ${p}`;
+  if (p && !(td && td.segs.some(q => q[0] <= n && n < q[1]))) return `<b>${p[0].toUpperCase() + p.slice(1)}</b>`;
+  return nxt0(); }
 function nxt0() {
   const s = S.st, n = nowH(), td = s.sched.today, tm = s.sched.tomorrow;
   if (emT() && s.mode !== 'unknown') return '<b>Екстрені відключення</b> · графік не діє';
@@ -65,7 +68,7 @@ function nxt0() {
     const A = td.segs.concat(tm ? tm.segs.map(q => [q[0] + 24, q[1] + 24]) : []), M = []; for (const q of A) { const l = M[M.length - 1]; if (l && q[0] <= l[1]) l[1] = Math.max(l[1], q[1]); else M.push([q[0], q[1]]); }
     const x = M.find(q => q[0] > n), st = n - (nowTs() - s.since) / 36e5, pv = M.filter(q => q[1] <= n && q[1] > st).pop();
     if (x && x[0] - n <= 1) return `Світло з’явиться о <b>${t2(x[1] % 24)}</b> · за графіком <b>${t2(x[0] % 24)}–${t2(x[1] % 24 || 24)}</b>`;
-    return (pv ? `За графіком відключення було до <b>${t2(pv[1] % 24 || 24)}</b>` : 'Позапланове відключення') + (x ? ` · наступне о <b>${t2(x[0] % 24)}</b>` : '');
+    return (pv ? `За графіком було до <b>${t2(pv[1] % 24 || 24)}</b>` : 'Позапланове відключення') + (x ? ` · наступне о <b>${t2(x[0] % 24)}</b>` : '');
   }
   return '';
 }
@@ -113,7 +116,7 @@ function homeNg() {
     if (x) { let e = x[1]; if (e >= 24 && tm && tm.segs.length && tm.segs[0][0] === 0) e = 24 + tm.segs[0][1]; nb = `За графіком світло о ${t2(e % 24)}`; ns = `через ${du(e - n)}`; }
     else { nb = 'Позапланове відключення'; ns = 'за графіком зараз світло мало бути'; } }
   if (emT() && (on || off)) { nb = 'Екстрені відключення'; ns = 'графік зараз не діє'; }
-  if (off && promT()) ns = (ns ? ns + ' · ' : '') + promT();
+  if (off && promT()) ns = promT();
   const st = m === 'unknown' ? 'датчик не передає дані' : `з ${hm(s.since)} · вже ${dur((nowTs() - s.since) / 6e4)}`;
   const hasObs = !!s.obs;
   const lamp = `<section class="lamp ${off ? 'off' : 'on'}"><div class="bulb"><span>💡</span></div><div class="lbig">${on ? 'Світло є' : off ? 'Світла немає' : 'Немає даних'}</div><div class="lsub">${st}</div>
