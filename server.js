@@ -381,7 +381,7 @@ function state(aptQ) {
     // сесія почалась до цього оновлення: оцінка з погодинних даних (година початку — пропорційно)
     let k = 0; for (const [t, c, g] of A.hh || []) { if (t + 36e5 <= L.since) continue; const v = c + g; k += t >= L.since ? v : v * (t + 36e5 - L.since) / 36e5; }
     return { m: L.m, since: L.since, kwh: +k.toFixed(3) }; })();
-  return { ldays, obs, sess, forced: fm ? { m: fm.m, until: fm.until } : null, hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: ctar().day, ctar: ctar(), apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), ph: (() => { if (isDemo) { const t = now / 1000, k = [0.42, 1.18, 0.27].map((b, i) => Math.max(0.02, b + 0.12 * Math.sin(t / (7 + i * 2) + i) + 0.05 * Math.sin(t / (1.9 + i)))); return { a: k.map(x => Math.round(x * 1000 / 228 / 0.92 * 100) / 100), k: k.map(x => Math.round(x * 1000) / 1000) }; } const L = A && A.last; if (!L || now - L.ts >= STALE || !(L.c && L.c.length) ) return null; return { a: L.c, k: L.pk || [] }; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, ctyN, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, emerg: { today: emergOn(td, now), tomorrow: emergOn(tm, now) }, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
+  return { ldays, obs, sess, forced: fm ? { m: fm.m, until: fm.until } : null, hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: ctar().day, ctar: ctar(), apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), ph: (() => { if (isDemo) { const t = now / 1000, k = [0.42, 1.18, 0.27].map((b, i) => Math.max(0.02, b + 0.12 * Math.sin(t / (7 + i * 2) + i) + 0.05 * Math.sin(t / (1.9 + i)))); return { a: k.map(x => Math.round(x * 1000 / 228 / 0.92 * 100) / 100), k: k.map(x => Math.round(x * 1000) / 1000) }; } const L = A && A.last; if (!L || now - L.ts >= STALE || !(L.c && L.c.length) ) return null; return { a: L.c, k: L.pk || [] }; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, ctyN, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, prom: promNow(now, mode, since), emerg: { today: emergOn(td, now), tomorrow: emergOn(tm, now) }, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
   const id = Object.keys(db.months).sort().pop(); if (!id) return null;
@@ -901,13 +901,13 @@ async function yasnoSched() {
 async function yasnoLoop() { // раз на YASNO_POLL_SEC; після помилок інтервал росте (1 → 2 → 5 → 15 хв) і повертається після успіху
   await yasnoSched(); const mul = [1, 2, 5, 15][Math.min(YASNO.fails, 3)]; setTimeout(yasnoLoop, YASNO.every * 1000 * mul);
 }
-const OCR = require('./ocr');
-function tgPhotos(html) { // публічна сторінка t.me/s/<канал> → [{ id, ts, photos }]; з тексту потрібна лише дата графіка
+const OCR = require('./ocr'), TXT = require('./tgtext');
+function tgPhotos(html) { // публічна сторінка t.me/s/<канал> → [{ id, ts, photos }]; текст показуємо жильцям ніколи: беремо з нього лише години
   const out = [];
   for (const blk of html.split('tgme_widget_message_wrap').slice(1)) {
     const id = +(blk.match(/data-post="[^"\/]+\/(\d+)"/) || [])[1]; if (!id) continue; const tm = [...blk.matchAll(/<time[^>]*datetime="([^"]+)"/g)].pop();
     const photos = [...blk.matchAll(/class="[^"]*tgme_widget_message_photo_wrap[^>]*?background-image:\s*url\((?:'|&#39;|&quot;)?(https:\/\/[^'")&]+)/g)].map(m => m[1]).filter(u => { try { return /(^|\.)(telesco\.pe|telegram-cdn\.org)$/.test(new URL(u).hostname); } catch (e) { return false; } });
-    const tx = photos.length ? [...blk.matchAll(/class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].map(m => m[1].replace(/<[^>]+>/g, ' ')).join(' ').slice(0, 1500) : ''; // з тексту беремо лише дату
+    const tx = [...blk.matchAll(/class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].map(m => TXT.clean(m[1])).join('\n').slice(0, 4000);
     out.push({ id, text: tx, ts: tm ? Date.parse(tm[1]) || 0 : 0, photos }); }
   return out.sort((a, b) => a.id - b.id); }
 function tgApply(date, segs, ts, now) { // повертає: applied | same | old
@@ -916,6 +916,8 @@ function tgApply(date, segs, ts, now) { // повертає: applied | same | ol
   if (cur && JSON.stringify(cur) === sig) return 'same';
   if (cur && (seen || ts <= pub)) return 'old'; // повтор попередньої версії або пост старіший за чинний графік
   return applySched('tg', date, segs, now, ts) ? 'applied' : 'same'; }
+// обіцяний час: лише поки світла немає, якщо пост вийшов після вимкнення, і не довше години після обіцяного
+function promNow(now, mode, since) { const P = db.prom; return P && (mode === 'gen' || mode === 'off') && P.pts > since && now < P.at + 36e5 ? { kind: P.kind, t: hhmm(P.h) } : null; }
 const tgDiag = {};
 async function tgChannel(ch, now) {
   const R = db.tgImg[ch] = db.tgImg[ch] || { last: 0 }, group = parseInt(db.sched.group, 10);
@@ -924,6 +926,9 @@ async function tgChannel(ch, now) {
     const posts = tgPhotos(await r.text()); if (!posts.length) throw new Error('постів не знайдено');
     R.posts = posts.length; let k = 0; if (!tgDiag[ch]) { tgDiag[ch] = 1; console.log('TGCH ' + ch + ' останній оброблений ' + R.last + '; пости: ' + posts.map(p => p.id + ':' + p.photos.length).join(' ')); }
     for (const p of posts) { if (p.id <= R.last) continue;
+      if (p.ts && now - p.ts < 36 * 36e5 && p.text) { const cd = [-1, 0, 1].map(x => dstr(p.ts + x * 864e5)), sg = TXT.sched(p.text, db.sched.group), dt = sg && OCR.textDate(p.text, cd), pr = TXT.promise(p.text, db.sched.group);
+        if (sg && dt && dt >= dstr(now)) { R.read = { ts: now, post: p.id, pts: p.ts, date: dt, txt: segsText(sg), res: tgApply(dt, sg, Math.min(p.ts, now), now), size: 'текст' }; console.log('TGTXT ' + ch + '/' + p.id + ' ' + JSON.stringify(R.read)); }
+        if (pr) { let at = mid(p.ts) + pr.h * 36e5; if (at < p.ts - 30 * 6e4) at += 864e5; if (at - p.ts < 20 * 36e5) { console.log('TGPROM ' + ch + '/' + p.id + ' ' + pr.kind + ' ' + hhmm(pr.h)); if (!db.prom || p.ts >= db.prom.pts) db.prom = { ch, post: p.id, pts: p.ts, kind: pr.kind, h: pr.h, at }; } } }
       if (p.ts && now - p.ts < 36 * 36e5) for (const u of p.photos) { if (++k > 12) break;
         const q = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!q.ok) throw new Error('фото: HTTP ' + q.status); if (+(q.headers.get('content-length') || 0) > 6e6) continue;
         const b = Buffer.from(await q.arrayBuffer()), sz = OCR.jpegSize(b); if (b.length > 6e6 || !OCR.looksLike(sz)) { console.log('TGSKIP ' + ch + '/' + p.id + ' ' + (sz ? sz.w + 'x' + sz.h : 'не JPEG ' + b.subarray(0, 4).toString('hex')) + ' ' + b.length); continue; }
@@ -936,7 +941,7 @@ async function tgChannel(ch, now) {
     R.ts = now; R.ok = true; delete R.err;
   } catch (e) { console.log('TGERR ' + ch + ' ' + (e.message || e)); R.ts = now; R.ok = false; R.err = String(e.message || e).slice(0, 120); }
   touch(); }
-if (db.tgRe1 !== 3) { db.tgRe1 = 3; if (db.tgImg && db.tgImg.avariykaaa) db.tgImg.avariykaaa.last = 0; dirty = true; } // перечитати канал один раз
+if (db.tgRe1 !== 4) { db.tgRe1 = 4; for (const x of Object.values(db.tgImg || {})) x.last = 0; dirty = true; } // перечитати канал один раз
 let tgBusy = false;
 async function autoSched() { // картинки з графіком у публічних Telegram-каналах
   db.tgImg = db.tgImg || {}; if (tgBusy) return db.tgImg; tgBusy = true;
