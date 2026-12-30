@@ -121,8 +121,8 @@ ${hasObs ? `<div class="ltot"><span class="t">Сьогодні</span><span class
   const day = `<section class="c"><div class="row2"><span class="h3">Сьогодні, ${esc(s.sched.todayLabel || '')}</span><span class="cap">черга ${esc(s.sched.group || '')}</span></div>${real ? tlBars(d0.plan, d0.fact, d0.up, n) + tlLeg() + cmpPl(d0) : (td ? tlBars(td.segs, [], 0, n) + '<div class="cap" style="margin-top:8px">Фактичні дані з’являться, щойно датчик почне передавати.</div>' : '<div class="nodat"><b>Даних ще немає</b>Графік і фактичні дані з’являться тут</div>')}</section>`;
   // далі за графіком
   const rows = []; if (td) for (const q of td.segs) { if (q[1] <= n) continue; if (q[0] <= n) rows.push(`<div class="nli nowr"><i class="dt dr"></i>Зараз без світла до ${hmS(q[1])}<em>ще ${du(q[1] - n)}</em></div>`); else rows.push(`<div class="nli"><i class="dt dr"></i>${t2(q[0])}–${hmS(q[1])}<em>без світла · через ${du(q[0] - n)}</em></div>`); }
-  if (emT()) { rows.length = 0; rows.push('<div class="nli"><i class="dt dr"></i>Екстрені відключення: графік не діє</div>'); }
-  const nxtC = `<section class="c"><span class="h3">Далі за графіком</span>${rows.join('') || (td ? '<div class="nli"><i class="dt dg"></i>Сьогодні відключень більше немає</div>' : '')}<div class="nli"><b style="font-size:13.5px">Завтра${s.sched.tomorrowLabel ? ', ' + esc(s.sched.tomorrowLabel) : ''}</b><em>${emM() ? 'екстрені відключення' : tm ? (tm.segs.length ? tm.segs.map(q => t2(q[0]) + '–' + hmS(q[1])).join(' · ') : 'без відключень') : 'графік ще не опубліковано'}</em></div></section>`;
+  if (emT()) rows.unshift('<div class="nli"><i class="dt dr"></i>Екстрені відключення: графік зараз не діє</div>');
+  const nxtC = `<section class="c"><span class="h3">Далі за графіком</span>${rows.join('') || (td ? '<div class="nli"><i class="dt dg"></i>Сьогодні відключень більше немає</div>' : '')}<div class="nli"><b style="font-size:13.5px">Завтра${s.sched.tomorrowLabel ? ', ' + esc(s.sched.tomorrowLabel) : ''}</b><em>${emM() && !tm ? 'екстрені відключення' : tm ? (tm.segs.length ? tm.segs.map(q => t2(q[0]) + '–' + hmS(q[1])).join(' · ') : 'без відключень') : 'графік ще не опубліковано'}</em></div></section>`;
   // тиждень
   const L = (s.ldays || []), obsD = s.obs ? new Date(s.obs).toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' }) : null, mx = 1440;
   const wk = `<section class="c"><div class="row2"><span class="h3">За тиждень</span><span class="cap">години</span></div>${hasObs ? `<div class="wkb">${L.map(d => { const na = !obsD || d.d < obsD; return `<div>${na ? '<span class="na"></span>' : `<s style="height:${(d.g / mx * 100).toFixed(1)}%"></s><i style="height:${(d.c / mx * 100).toFixed(1)}%"></i>`}<em>${DWU[new Date(d.d + 'T12:00:00').getDay()]}</em></div>`; }).join('')}</div>${tlLeg().replace('ще попереду / немає даних', 'даних ще немає')}` : '<div class="nodat"><b>Даних ще немає</b>Статистика з’явиться, коли датчик пропрацює хоча б добу</div>'}</section>`;
@@ -359,14 +359,14 @@ function openDlg() {
   const n = nowH(), td = s.sched.today, tm = s.sched.tomorrow;
   const a = td ? day('Сьогодні, ' + s.sched.todayLabel, td.segs, n, td.upd) : noDay('Сьогодні, ' + s.sched.todayLabel, 'Графіка на сьогодні ще немає');
   const b = tm ? day('Завтра, ' + s.sched.tomorrowLabel, tm.segs, null, tm.upd) : noDay('Завтра, ' + s.sched.tomorrowLabel, 'Графіка на завтра ще немає<br><span class="cap" style="font-weight:400">Зазвичай він з’являється близько 21–22 години вечора</span>');
-  const emB = t => `<div class="emb"><b>Екстрені відключення</b><span>${t}</span></div>`, dim = (x, on, t) => on ? emB(t) + `<div class="emd">${x}</div>` : x;
+  const emB = t => `<div class="emb"><b>Екстрені відключення</b><span>${t}</span></div>`, dim = (x, on, t) => on ? emB(t) + x : x;
   let now = '';
   if (td && !emT()) {
     const cur = td.segs.find(q => q[0] <= n && n < q[1]);
     if (cur) now = `<div class="nw"><i class="dt" style="background:var(--red)"></i><span>Зараз за графіком: <b>світла немає, до ${t2(cur[1] % 24)}</b></span></div>`;
     else { const nx = td.segs.find(q => q[0] > n); now = `<div class="nw"><i class="dt" style="background:var(--ok-dot)"></i><span>Зараз за графіком: <b>${nx ? 'світло є, до ' + t2(nx[0]) : 'світло є до кінця доби'}</b></span></div>`; }
   }
-  dlg.innerHTML = `<div class="sheet"><div class="grab"></div><div class="top"><div><h2>Графік відключень</h2><span class="chip">Група ${esc(s.sched.group)}</span></div><button class="x" data-a="x" aria-label="Закрити">${I('x')}</button></div>${dim(a, emT(), 'Графік на сьогодні не діє, світло можуть вимикати будь-коли. Нижче — попередній графік.')}${dim(b, emM(), 'На завтра графік не діє.')}${now}</div>`;
+  dlg.innerHTML = `<div class="sheet"><div class="grab"></div><div class="top"><div><h2>Графік відключень</h2><span class="chip">Група ${esc(s.sched.group)}</span></div><button class="x" data-a="x" aria-label="Закрити">${I('x')}</button></div>${dim(a, emT(), 'За даними «Ясно» графік зараз не діє, світло можуть вимикати будь-коли.' + (td ? ' Нижче — опублікований графік на сьогодні.' : ''))}${dim(b, emM(), 'За даними «Ясно» на завтра теж діють екстрені відключення.' + (tm ? ' Нижче — опублікований графік.' : ''))}${now}</div>`;
   if (!dlg.open) dlg.showModal();
 }
 
