@@ -133,7 +133,7 @@ function setMode(m, now) {
       if (now - L.ts > 30000 && L.ts > from && now - L.ts < 15 * 6e4) xs.push(L.ts); // ще мовчить
       else if (A.gap && A.gap.s > from && now - A.gap.e < 15 * 6e4 && now - A.gap.s < 15 * 6e4) xs.push(A.gap.s); } // уже повернувся після провалу
     if (xs.length) { xs.sort((a, b) => a - b); const t = xs[Math.floor(xs.length / 2)] + 2500; if (t < now && t > from) now = t; } }
-  const cd = db.dev.city; if (m === 'gen' && db.mode !== 'gen' && cd && now - cd.ts >= CITY_STALE && cd.ts > (db.modeSince || 0) - 36e5) now = Math.min(now, cd.ts + 5000);
+  const cd = db.dev.city; if (m === 'gen' && db.mode !== 'gen' && !(db.lastReal && db.lastReal.m === 'gen') && cd && now - cd.ts >= CITY_STALE && cd.ts > (db.modeSince || 0) - 36e5) now = Math.min(now, cd.ts + 5000);
   const last = db.periods[db.periods.length - 1];
   if (last && last.src === 'city' && last.e != null && last.e > now) last.e = now;
   if (last && last.e == null) last.e = now;
@@ -156,7 +156,8 @@ function setMode(m, now) {
     if (db.gapAcc) { const G = db.gapAcc, rev = m === G.from; delete db.gapAcc; if (rev) gapMove(G.items, true); db.gapPrev = { G, rev, until: n0 + 2 * 60000 }; }
     else if (db.gapPrev) { const P = db.gapPrev; delete db.gapPrev; if (n0 <= P.until) { const want = m === P.G.from; if (want !== P.rev) gapMove(P.G.items, want); } } // датчики квартир озвалися раніше за D101: короткий хибний режим і виправлення
   }
-  db.mode = m; db.modeSince = now; touch();
+  // повернення після провалу зв'язку в той самий режим — той самий сеанс: час рахуємо від його справжнього початку
+  db.mode = m; db.modeSince = (m === 'city' || m === 'gen') && db.lastReal && db.lastReal.m === m ? Math.min(now, db.lastReal.since) : now; touch();
 }
 
 function ingest(it, now) {
@@ -374,10 +375,10 @@ function state(aptQ) {
   const sess = (() => { if (!A) return null;
     if (isDemo) return { m: mode === 'gen' ? 'gen' : 'city', kwh: +(Math.min(36e5 * 6, Math.max(0, now - (since || now))) / 36e5 * 0.85).toFixed(2) };
     const L = db.lastReal; if (!L || L.m !== mode) return null;
-    if (A.sess && Math.abs(A.sess.since - L.since) <= 1000) return { m: L.m, kwh: +Math.max(0, A.c + A.g - A.sess.base).toFixed(3) };
+    if (A.sess && Math.abs(A.sess.since - L.since) <= 1000) return { m: L.m, since: L.since, kwh: +Math.max(0, A.c + A.g - A.sess.base).toFixed(3) };
     // сесія почалась до цього оновлення: оцінка з погодинних даних (година початку — пропорційно)
     let k = 0; for (const [t, c, g] of A.hh || []) { if (t + 36e5 <= L.since) continue; const v = c + g; k += t >= L.since ? v : v * (t + 36e5 - L.since) / 36e5; }
-    return { m: L.m, kwh: +k.toFixed(3) }; })();
+    return { m: L.m, since: L.since, kwh: +k.toFixed(3) }; })();
   return { ldays, obs, sess, forced: fm ? { m: fm.m, until: fm.until } : null, hrs, link, mlog, now: { ts: now, hour: hnow(now), date: td, dom: +o.day, tz: TZ, monthGen: UKG[+o.month - 1] }, mode, since, est, feed: [...db.feed, ...((aptQ && db.afeed[aptQ]) || []), ...(isDemo ? demoFeed(now) : [])].sort((p, q) => q.ts - p.ts).slice(0, 60), updated: isDemo ? now : db.lastIngest, genNom: GEN_KW, cityTariff: ctar().day, ctar: ctar(), apts: aptsOut, house, sys: sysData(now, mode, apts), voltage: (() => { if (isDemo) { const t = now / 1000; return [228, 231, 226].map((b, i) => Math.round(b + 2.2 * Math.sin(t / (9 + i * 3) + i * 2) + 1.3 * Math.sin(t / (2.3 + i)) )); } const own = A && A.last && now - A.last.ts < STALE && A.last.v && A.last.v.length ? A.last.v : null; if (own) return own; if (A) return []; const g = aggHouse(now); if (g && g.v.some(x => x > 0)) return g.v; return src && now - src.ts < STALE ? src.v : []; })(), ph: (() => { if (isDemo) { const t = now / 1000, k = [0.42, 1.18, 0.27].map((b, i) => Math.max(0.02, b + 0.12 * Math.sin(t / (7 + i * 2) + i) + 0.05 * Math.sin(t / (1.9 + i)))); return { a: k.map(x => Math.round(x * 1000 / 228 / 0.92 * 100) / 100), k: k.map(x => Math.round(x * 1000) / 1000) }; } const L = A && A.last; if (!L || now - L.ts >= STALE || !(L.c && L.c.length) ) return null; return { a: L.c, k: L.pk || [] }; })(), voltSrc: mode === 'gen' ? 'gen' : 'city', pf, fuel: fuelFor(aptQ, now), sensor: !!isDemo || !!(A && A.last), sensors: Object.values(db.apts).filter(x => x.last).length + (isDemo ? 1 : 0), hours, outs, cmpD, gen, cty, ctyN, fin: monthsInfo(), events, history, week, avlog, sched: { group: db.sched.group, today: dayOf(td), tomorrow: dayOf(tm), todayLabel: lab(td), tomorrowLabel: lab(tm) }, month };
 }
 function finance(apt) {
@@ -545,6 +546,8 @@ if (!db.resetKwh1) { const t = Date.now(), out = [];
   db.resetKwh1 = { ts: t, out }; dirty = true; }
 if (!db.cnInit1) { for (const A of Object.values(db.apts)) { let n = 0; for (const H of A.hh || []) if (H[1] > 0 && isNight(H[0])) n += H[1]; A.cn = +n.toFixed(4); } db.cnInit1 = Date.now(); dirty = true; }
 if (!db.fixSeg1225) { const D = ((db.sched || {}).days || {})['2026-12-25']; if (D) for (const z of D) if (z[0] > 10.2 && z[0] < 10.4) z[0] = 10; db.fixSeg1225 = Date.now(); dirty = true; }
+for (let i = 1; i < db.periods.length; i++) { const a = db.periods[i - 1], b = db.periods[i]; if (a.src === b.src && a.e != null && b.s < a.e) { b.s = b.e == null ? a.e : Math.min(a.e, b.e); dirty = true; } } // паузи генератора: однакові відрізки не накладаються
+if (db.lastReal && db.lastReal.m === db.mode && db.lastReal.since < db.modeSince) { db.modeSince = db.lastReal.since; dirty = true; }
 if (!db.seedDev1) { db.mqttDevs = db.mqttDevs || {}; const t = Date.now();
   if (!db.mqttDevs['1862274548']) db.mqttDevs['1862274548'] = { role: 'city', apt: '', ts: t };
   if (db.apts['2/34'] && !db.mqttDevs['1828738048']) db.mqttDevs['1828738048'] = { role: 'apt', apt: '2/34', ts: t };
