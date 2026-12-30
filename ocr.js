@@ -23,7 +23,8 @@ exports.parse = (num, times, sum, date, group, cands) => { // тексти з к
 const MU = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 exports.textDate = (t, cands) => { // дата з тексту поста: «31.12», «31 грудня»; лише якщо вона одна й близька до дня поста
   const f = new Set(); for (const m of t.matchAll(/(?<!\d)(\d{1,2})\.(\d{2})(?!\d)/g)) f.add(m[2] + '-' + m[1].padStart(2, '0')); for (const m of t.toLowerCase().matchAll(new RegExp('(\\d{1,2})\\s+(' + MU.join('|') + ')', 'g'))) f.add(String(MU.indexOf(m[2]) + 1).padStart(2, '0') + '-' + m[1].padStart(2, '0'));
-  const hit = cands.filter(c => f.has(c.slice(5))); return hit.length === 1 ? hit[0] : null; };
+  const hit = cands.filter(c => f.has(c.slice(5))); if (hit.length || f.size) return hit.length === 1 ? hit[0] : null;
+  const a = /на сьогодні/i.test(t), b = /на завтра/i.test(t); return a !== b ? (a ? cands[1] : cands[2]) : null; }; // cands = [вчора, день поста, завтра]
 // блакитні рамки клітинок уздовж лівого краю → верх кожного ряду (в одиницях еталона); шапка картинки може бути обрізана
 const rowsOf = async (src, W, H) => { const k = BW / W, b = await new Promise((ok, no) => execFile('convert', ['jpeg:' + src, '-crop', Math.max(2, Math.round(12 / k)) + 'x' + H + '+' + Math.round(117 / k) + '+0', '+repage', '-filter', 'Box', '-resize', '1x' + H + '!', '-depth', '8', 'rgb:-'], { encoding: 'buffer', timeout: 20000, maxBuffer: 1 << 20 }, (e, o) => (e ? no(Object.assign(new Error('convert'), { tool: e.code === 'ENOENT' })) : ok(o))));
   if (b.length !== H * 3) throw new Error('не графік груп');

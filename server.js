@@ -841,7 +841,7 @@ const server = http.createServer((req, res) => { handle(req, res).catch(e => { i
 
 
 // ---------- автозавантаження графіка з публічного Telegram-каналу ----------
-const AUTO_ON = E.AUTO_SCHED !== '0', TG_IMG = (E.TG_IMG_CHANNELS != null ? E.TG_IMG_CHANNELS : 'avariykaaa,truexadnepr').split(',').map(x => x.trim()).filter(x => /^\w{4,40}$/.test(x));
+const AUTO_ON = E.AUTO_SCHED !== '0', TG_IMG = (E.TG_IMG_CHANNELS != null ? E.TG_IMG_CHANNELS : 'avariykaaa,truexadnepr,dniproavariyka').split(',').map(x => x.trim()).filter(x => /^\w{4,40}$/.test(x));
 // ---------- джерела графіка: Telegram-канал і API «Ясно» (хто перший — той і застосовує) ----------
 const schedSeen = { tg: false, yasno: false }, SRC_NAME = { tg: 'Telegram', yasno: 'Ясно' };
 const segsText = sg => sg && sg.length ? sg.map(q => hhmm(q[0]) + '–' + hhmm(q[1])).join(' ') : 'без відключень';
@@ -924,7 +924,7 @@ async function tgChannel(ch, now) {
   try {
     const r = await fetch('https://t.me/s/' + ch, { headers: { 'user-agent': 'Mozilla/5.0 svitlo' }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('t.me: HTTP ' + r.status);
     const posts = tgPhotos(await r.text()); if (!posts.length) throw new Error('постів не знайдено');
-    R.posts = posts.length; let k = 0; if (!tgDiag[ch]) { tgDiag[ch] = 1; console.log('TGCH ' + ch + ' останній оброблений ' + R.last + '; пости: ' + posts.map(p => p.id + ':' + p.photos.length).join(' ')); }
+    R.posts = posts.length; let k = 0; if (!tgDiag[ch]) { tgDiag[ch] = 1; console.log('TGCH ' + ch + ' останній оброблений ' + R.last + '; пости: ' + posts.map(p => p.id + ':' + p.photos.length).join(' ')); if (!R.last) posts.filter(p => /груп|черг/i.test(p.text) && /\d:\d\d/.test(p.text)).slice(-6).forEach(p => console.log('TGSEE ' + ch + '/' + p.id + ' ' + JSON.stringify(p.text.slice(0, 900)))); }
     for (const p of posts) { if (p.id <= R.last) continue;
       if (p.ts && now - p.ts < 36 * 36e5 && p.text) { const cd = [-1, 0, 1].map(x => dstr(p.ts + x * 864e5)), sg = TXT.sched(p.text, db.sched.group), dt = sg && OCR.textDate(p.text, cd), pr = TXT.promise(p.text, db.sched.group);
         if (sg && dt && dt >= dstr(now)) { R.read = { ts: now, post: p.id, pts: p.ts, date: dt, txt: segsText(sg), res: tgApply(dt, sg, Math.min(p.ts, now), now), size: 'текст' }; console.log('TGTXT ' + ch + '/' + p.id + ' ' + JSON.stringify(R.read)); }
