@@ -46,9 +46,9 @@ const chev = `<span class="chev">${I('chev', 18)}</span>`;
 const aptRow = () => (S.st && S.apt ? S.st.apts.find(x => x.a === S.apt) : null);
 const sub = () => S.apt === 'info' ? 'Режим перегляду · <a class="lnk" href="#" data-a="gout">увійти в квартиру</a>' : `Квартира ${esc(S.apt)} · ` + (S.st && S.st.me ? '<a class="lnk" href="#" data-a="out">вийти</a>' : '<a class="lnk" href="#" data-a="chg">змінити</a>');
 const emT = () => !!(S.st && S.st.sched.emerg && S.st.sched.emerg.today), emM = () => !!(S.st && S.st.sched.emerg && S.st.sched.emerg.tomorrow);
-const promT = () => { const p = S.st && S.st.sched.prom; return p ? `світло очікується ${p.kind} ${p.t}` : ''; };
+const promT = () => { const p = S.st && S.st.sched.prom; return p ? `світло очікується ${p.kind}\u00a0${p.t}` : ''; };
 function nxt() { // коротко, щоб влізло в один рядок: обіцяний час замінює решту підказки
-  const p = promT(), s = S.st, td = s.sched.today, n = nowH(); if (p && emT()) return `<b>Екстрені</b> · ${p}`;
+  const p = promT(), s = S.st, td = s.sched.today, n = nowH(); if (p && emT()) return `<b>Екстрені відключення</b> · ${p}`;
   if (p && !(td && td.segs.some(q => q[0] <= n && n < q[1]))) return `<b>${p[0].toUpperCase() + p.slice(1)}</b>`;
   return nxt0(); }
 function nxt0() {
