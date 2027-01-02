@@ -576,7 +576,7 @@ function notifySched(dates, now, prev) { // prev: {дата: попередні 
   db.sched.notified = db.sched.notified || {}; const td = dstr(now), tm = dstr(now + 864e5); prev = prev || {};
   for (const d of dates) { if (d !== td && d !== tm) continue; const sg = db.sched.days[d] || [], day = d === tm ? 'завтра' : 'сьогодні', was = db.sched.notified[d];
     if (was) { // уже сповіщали про цей день: пишемо лише про реальну зміну інтервалів
-      const pv = prev[d]; if (!pv || JSON.stringify(pv) === JSON.stringify(sg)) continue;
+      const pv = prev[d], h = d === td ? hnow(now) : -1, fut = l => JSON.stringify(l.filter(z => z[1] > h).map(z => [Math.max(z[0], h), z[1]])); if (!pv || fut(pv) === fut(sg)) continue; // уточнення минулих годин — без сповіщення
       const body = 'Тепер: ' + fmtSegs(sg) + ' • було: ' + fmtSegs(pv), title = '🔄 Зміна в графіку на ' + day + ' (черга ' + db.sched.group + ')';
       addFeed(title, body); pushTo(() => true, { k: 'sched', title, body, tag: 'sched-chg-' + d }).catch(() => {}); continue; }
     db.sched.notified[d] = true;
@@ -857,8 +857,8 @@ function keepPast(prev, nw, h) {
   out.sort((a, b) => a[0] - b[0]); const r = []; for (const z of out) { const l = r[r.length - 1]; if (l && z[0] <= l[1] + 1e-6) l[1] = Math.max(l[1], z[1]); else r.push([z[0], z[1]]); } return r;
 }
 const mergeToday = (date, prev, segs, now) => (prev && date === dstr(now) && db.sched.pub && db.sched.pub[date]) ? keepPast(prev, segs, hnow(now)) : segs;
-function applySched(src, date, segs, now, pub) { // застосувати графік дня з джерела; повертає true, якщо щось змінилося
-  const prev = db.sched.days[date]; segs = mergeToday(date, prev, segs, now); if (prev && JSON.stringify(prev) === JSON.stringify(segs)) return false;
+function applySched(src, date, segs, now, pub, full) { // full: джерело дає весь день, а не лише решту — застосувати графік дня з джерела; повертає true, якщо щось змінилося
+  const prev = db.sched.days[date]; if (!full) segs = mergeToday(date, prev, segs, now); if (prev && JSON.stringify(prev) === JSON.stringify(segs)) return false;
   db.sched.days[date] = segs; (db.sched.pub = db.sched.pub || {})[date] = pub || now; touch(); notifySched([date], now, { [date]: prev }); return true;
 }
 const YASNO = { region: E.YASNO_REGION || '3', dso: E.YASNO_DSO || '301', on: E.YASNO_SCHED !== '0', every: Math.max(20, +E.YASNO_POLL_SEC || 60), fails: 0, next: 0 };
@@ -889,7 +889,7 @@ async function yasnoSched() {
       schedObserve('yasno', date, segs, now);
       const had = !!db.sched.days[date], fresh = date in db.yasno.upd && db.yasno.upd[date] !== upd; db.yasno.upd[date] = upd;
       // застосовуємо лише нову публікацію самого «Ясно» (updatedOn змінився) або день без даних; застарілу відповідь не накладаємо на новіший пост каналу
-      if (fresh || !had) if (applySched('yasno', date, segs, now, upd || now)) changed.push(date);
+      if (fresh || !had) if (applySched('yasno', date, segs, now, upd || now, true)) changed.push(date);
     }
     if (g.today && g.today.date && g.today.date.slice(0, 10) === dstr(now) && g.today.status) emergNotify(now, g.today.status);
     for (const k of Object.keys(EM)) if (k < dstr(now)) delete EM[k];
@@ -910,12 +910,12 @@ function tgPhotos(html) { // публічна сторінка t.me/s/<кана�
     const tx = [...blk.matchAll(/class="tgme_widget_message_text(?![^"]*reply)[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].map(m => TXT.clean(m[1])).join('\n').slice(0, 4000);
     out.push({ id, text: tx, ts: tm ? Date.parse(tm[1]) || 0 : 0, photos }); }
   return out.sort((a, b) => a.id - b.id); }
-function tgApply(date, segs, ts, now) { // повертає: applied | same | old
+function tgApply(date, segs, ts, now, full) { // повертає: applied | same | old
   const cur = db.sched.days[date], sig = JSON.stringify(segs), seen = (db.schedLog || []).some(x => x.date === date && x.sig === sig), pub = ((db.sched.pub || {})[date]) || 0;
   schedObserve('tg', date, segs, ts);
   if (cur && JSON.stringify(cur) === sig) return 'same';
   if (cur && (seen || ts <= pub)) return 'old'; // повтор попередньої версії або пост старіший за чинний графік
-  return applySched('tg', date, segs, now, ts) ? 'applied' : 'same'; }
+  return applySched('tg', date, segs, now, ts, full) ? 'applied' : 'same'; }
 // обіцяний час: лише поки світла немає, якщо пост вийшов після вимкнення, і не довше години після обіцяного
 function promNow(now, mode, since) { const P = db.prom; return P && (mode === 'gen' || mode === 'off') && P.pts > since && now < P.at + 36e5 ? { kind: P.kind, t: hhmm(P.h) } : null; }
 const tgDiag = {};
@@ -934,17 +934,17 @@ async function tgChannel(ch, now) {
       if (p.ts && now - p.ts < 36 * 36e5 && !edited) for (const u of p.photos) { if (++k > 12) break;
         const q = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!q.ok) throw new Error('фото: HTTP ' + q.status); if (+(q.headers.get('content-length') || 0) > 6e6) continue;
         const b = Buffer.from(await q.arrayBuffer()), sz = OCR.jpegSize(b); if (b.length > 6e6 || !OCR.looksLike(sz)) { console.log('TGSKIP ' + ch + '/' + p.id + ' ' + (sz ? sz.w + 'x' + sz.h : 'не JPEG ' + b.subarray(0, 4).toString('hex')) + ' ' + b.length); continue; }
-        if (ch === 'truexadnepr' && p.id === 105798 && !db.tgDump2) { db.tgDump2 = 1; const h = b.toString('base64'); for (let i = 0, n = 0; i < h.length; i += 6000, n++) console.log('TGDUMP2 ' + String(n).padStart(2, '0') + ' ' + h.slice(i, i + 6000)); }
-        try { const g = await OCR.read(b, group, [-1, 0, 1].map(x => dstr((p.ts || now) + x * 864e5)), p.text); let res = 'day';
-          if (g.date === dstr(now) || g.date === dstr(now + 864e5)) res = tgApply(g.date, g.segs, Math.min(p.ts, now), now);
+        try { const g = await OCR.read(b, group, [-1, 0, 1].map(x => dstr((p.ts || now) + x * 864e5)), p.text, +(String(db.sched.group).split('.')[1] || 1));
+          { const c0 = db.sched.days[g.date], ov = l => { let t = 0; for (const a of l) for (const b of c0) t += 2 * Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0])); for (const a of l.concat(c0)) t -= a[1] - a[0]; return t; }; if (g.other && c0 && c0.length && ov(g.other) > ov(g.segs)) throw new Error('не ясно, яка з підгруп наша'); } let res = 'day';
+          if (g.date === dstr(now) || g.date === dstr(now + 864e5)) res = tgApply(g.date, g.segs, Math.min(p.ts, now), now, true);
           R.read = { ts: now, post: p.id, pts: p.ts, date: g.date, txt: segsText(g.segs), res, size: sz.w + 'x' + sz.h }; delete R.bad;
         } catch (e) { if (e.tool) throw e; R.bad = { ts: now, post: p.id, msg: String(e.message).slice(0, 120), size: sz.w + 'x' + sz.h }; }
-        console.log('TGIMG ' + ch + '/' + p.id + ' ' + JSON.stringify(R.bad || R.read)); }
+        console.log('TGIMG ' + ch + '/' + p.id + ' ' + JSON.stringify(R.bad || R.read) + (R.bad ? ' | ' + p.text.slice(0, 160).replace(/\s+/g, ' ') : '')); }
       R.last = Math.max(R.last, p.id); }
     R.ts = now; R.ok = true; delete R.err;
   } catch (e) { console.log('TGERR ' + ch + ' ' + (e.message || e)); R.ts = now; R.ok = false; R.err = String(e.message || e).slice(0, 120); }
   touch(); }
-if (db.tgRe1 !== 6) { db.tgRe1 = 6; for (const x of Object.values(db.tgImg || {})) x.last = 0; dirty = true; } // перечитати канал один раз
+if (db.tgRe1 !== 7) { db.tgRe1 = 7; for (const x of Object.values(db.tgImg || {})) x.last = 0; dirty = true; } // перечитати канал один раз
 let tgBusy = false;
 async function autoSched() { // картинки з графіком у публічних Telegram-каналах
   db.tgImg = db.tgImg || {}; if (tgBusy) return db.tgImg; tgBusy = true;
