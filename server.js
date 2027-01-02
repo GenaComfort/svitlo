@@ -146,7 +146,7 @@ function setMode(m, now) {
     if (pr && pr.m !== m) {
       db.events.push({ ts: now, mode: m }); if (db.events.length > 300) db.events.shift();
       {
-        const dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(t / 60), mn = t % 60; return h ? h + ' год' + (mn ? ' ' + mn + ' хв' : '') : t ? t + ' хв' : 'менше хвилини'; }, was = dur(now - pr.since), sn = k => schedNote(k, now);
+        const pl = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c), dur = ms => { const t = Math.max(0, Math.round(ms / 6e4)), d = Math.floor(t / 1440), h = Math.floor(t % 1440 / 60), mn = t % 60; return t ? [d && pl(d, 'день', 'дні', 'днів'), h && pl(h, 'година', 'години', 'годин'), mn && pl(mn, 'хвилина', 'хвилини', 'хвилин')].filter(Boolean).join(', ') : 'менше хвилини'; }, was = dur(now - pr.since), sn = k => schedNote(k, now);
         const msgM = m === 'gen' ? { title: '🔴 Світло зникло о ' + hmK(now), body: 'Працює генератор. Світло було ' + was + '.' + (offNote(now) ? '\n' + offNote(now) : ''), tag: 'mode', k: 'mode' } : { title: '🟢 Світло з’явилося о ' + hmK(now), body: 'Міська мережа. Світла не було ' + was + '.' + (onNote(now, pr.since) ? '\n' + onNote(now, pr.since) : ''), tag: 'mode', k: 'mode' };
         addFeed(msgM.title, msgM.body); if (Object.keys(db.subs || {}).length) { pushTo(x => !isNoGen(x.apt), msgM).catch(() => {});
           const msgN = { ...msgM, body: msgM.body.replace('Працює генератор. ', 'Світла немає. ').replace('Міська мережа. ', '') }; pushTo(x => isNoGen(x.apt), msgN).catch(() => {}); }
