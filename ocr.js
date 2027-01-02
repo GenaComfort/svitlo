@@ -19,7 +19,7 @@ exports.parse = (num, times, sum, date, group, cands) => { // тексти з к
   for (const m of t.matchAll(/(\d{2}):(\d{2})-(\d{2}):(\d{2})/g)) { const a = +m[1] + m[2] / 60; let b = +m[3] + m[4] / 60; if (b === 0) b = 24;
     if (![0, 30].includes(+m[2]) || ![0, 30].includes(+m[4]) || a === p || b <= a || b > 24) throw new Error('дивні години («' + times + '»)');
     if (a < p) lists.push([]); if (lists.length > 2) throw new Error('дивні години («' + times + '»)'); lists[lists.length - 1].push([a, b]); tot += b - a; p = b; }
-  const s = /-(\d{1,2}(?:\.5)?)$/.exec(sum.replace(/\s+/g, '')); if (!s || Math.abs(+s[1] - tot) > 0.01) throw new Error('сума годин не збіглася (' + tot + ' і «' + sum + '»)');
+  const s = /-(\d{1,2}(?:\.5)?)$/.exec(sum.replace(/\s+/g, '')); if (!s || Math.abs(+s[1] - Math.min(tot, 24)) > 0.01) throw new Error('сума годин не збіглася (' + tot + ' і «' + sum + '»)');
   return { date: d, lists }; };
 // у клітинці можуть бути обидві підгрупи підряд: спершу N.2, потім N.1 (звірено з «Ясно»); межа — там, де години йдуть назад
 const back = t => { let p = -1; for (const m of t.matchAll(/(\d{2}):(\d{2})-(\d{2}):(\d{2})/g)) { const a = +m[1] + m[2] / 60; if (a < p) return true; p = +m[3] + m[4] / 60 || 24; } return false; };
