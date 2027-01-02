@@ -934,6 +934,7 @@ async function tgChannel(ch, now) {
       if (p.ts && now - p.ts < 36 * 36e5 && !edited) for (const u of p.photos) { if (++k > 12) break;
         const q = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!q.ok) throw new Error('фото: HTTP ' + q.status); if (+(q.headers.get('content-length') || 0) > 6e6) continue;
         const b = Buffer.from(await q.arrayBuffer()), sz = OCR.jpegSize(b); if (b.length > 6e6 || !OCR.looksLike(sz)) { console.log('TGSKIP ' + ch + '/' + p.id + ' ' + (sz ? sz.w + 'x' + sz.h : 'не JPEG ' + b.subarray(0, 4).toString('hex')) + ' ' + b.length); continue; }
+        if (ch === 'truexadnepr' && p.id === 105798 && !db.tgDump2) { db.tgDump2 = 1; const h = b.toString('base64'); for (let i = 0, n = 0; i < h.length; i += 6000, n++) console.log('TGDUMP2 ' + String(n).padStart(2, '0') + ' ' + h.slice(i, i + 6000)); }
         try { const g = await OCR.read(b, group, [-1, 0, 1].map(x => dstr((p.ts || now) + x * 864e5)), p.text); let res = 'day';
           if (g.date === dstr(now) || g.date === dstr(now + 864e5)) res = tgApply(g.date, g.segs, Math.min(p.ts, now), now);
           R.read = { ts: now, post: p.id, pts: p.ts, date: g.date, txt: segsText(g.segs), res, size: sz.w + 'x' + sz.h }; delete R.bad;
@@ -943,7 +944,7 @@ async function tgChannel(ch, now) {
     R.ts = now; R.ok = true; delete R.err;
   } catch (e) { console.log('TGERR ' + ch + ' ' + (e.message || e)); R.ts = now; R.ok = false; R.err = String(e.message || e).slice(0, 120); }
   touch(); }
-if (db.tgRe1 !== 5) { db.tgRe1 = 5; for (const x of Object.values(db.tgImg || {})) x.last = 0; dirty = true; } // перечитати канал один раз
+if (db.tgRe1 !== 6) { db.tgRe1 = 6; for (const x of Object.values(db.tgImg || {})) x.last = 0; dirty = true; } // перечитати канал один раз
 let tgBusy = false;
 async function autoSched() { // картинки з графіком у публічних Telegram-каналах
   db.tgImg = db.tgImg || {}; if (tgBusy) return db.tgImg; tgBusy = true;
