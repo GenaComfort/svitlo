@@ -550,6 +550,9 @@ if (!db.cnInit1) { for (const A of Object.values(db.apts)) { let n = 0; for (con
 if (!db.fixSeg1225) { const D = ((db.sched || {}).days || {})['2026-12-25']; if (D) for (const z of D) if (z[0] > 10.2 && z[0] < 10.4) z[0] = 10; db.fixSeg1225 = Date.now(); dirty = true; }
 for (let i = 1; i < db.periods.length; i++) { const a = db.periods[i - 1], b = db.periods[i]; if (a.src === b.src && a.e != null && b.s < a.e) { b.s = b.e == null ? a.e : Math.min(a.e, b.e); dirty = true; } } // паузи генератора: однакові відрізки не накладаються
 if (db.lastReal && db.lastReal.m === db.mode && db.lastReal.since < db.modeSince) { db.modeSince = db.lastReal.since; dirty = true; }
+if (!db.ownFill1) { db.ownFill1 = 1; const P = db.periods || []; // минулі перерви зв'язку (≥10 хв) за 3 дні — у стрічку подій заднім числом
+  for (let i = 1; i < P.length; i++) { const a = P[i - 1].e, b = P[i].s; if (a == null || b - a < 7 * 6e4 || a < Date.now() - 3 * 864e5) continue; db.feed.push({ ts: a, t: '📵 Немає даних від датчиків', b: 'Статистика за цей час може бути неповною.' }, { ts: b, t: '✅ Дані від датчиків відновилися', b: 'Перерва тривала близько ' + Math.round((b - a) / 6e4) + ' хв.' }); console.log('GAP ' + new Date(a).toISOString() + ' ' + new Date(b).toISOString()); }
+  db.feed.sort((x, y) => x.ts - y.ts); while (db.feed.length > 50) db.feed.shift(); dirty = true; }
 if (!db.tgOff1) { const td = dstr(Date.now()), L = db.schedLog || [], S = db.sched, bad = []; // канал зламано: графіки, які приніс лише він і «Ясно» не підтвердило, прибираємо — «Ясно» завантажить свої
   for (const d of Object.keys(S.days || {})) if (d >= td && L.some(x => x.date === d && x.first && x.first.src === 'tg' && !x.second)) { bad.push(d); delete S.days[d]; if (S.pub) delete S.pub[d]; }
   db.schedLog = L.filter(x => x.first && x.first.src === 'yasno' || x.second); delete db.auto; delete db.schedIds; db.tgOff1 = { ts: Date.now(), bad }; dirty = true; }
@@ -611,15 +614,17 @@ function vwatchApt(a, vs, ts) {
     }
   });
 }
-const ownSend = (title, body, x) => pushTo(s => s.owner, { k: 'own', title, body, tag: 'own', ...(x || {}) }).catch(() => {});
+const ownLog = (t, b) => { const L = db.ownLog = db.ownLog || []; L.push({ ts: Date.now(), t, b }); if (L.length > 40) L.shift(); touch(); }; // журнал службових сповіщень (адмінка)
+const ownSend = (title, body, x) => ownLog(title, body) || pushTo(s => s.owner, { k: 'own', title, body, tag: 'own', ...(x || {}) }).catch(() => {});
 let ownSince = Date.now();
 function pushOwner(now) {
-  if (!Object.values(db.subs).some(s => s.owner)) return; db.own = db.own || { apt: {} }; db.own.apt = db.own.apt || {};
+  db.own = db.own || { apt: {} }; db.own.apt = db.own.apt || {};
   const li = db.lastIngest || 0, N = (+E.OWNER_STALE_MIN || 10) * 6e4; if (!li) return;
   const gap = now - li;
-  if (gap >= N && !db.own.down) { db.own.down = now; touch(); ownSend('📵 Немає даних від датчиків', 'Жодних даних уже ' + Math.round(gap / 6e4) + ' хв. Перевірте інтернет і роутер у будинку'); }
-  else if (gap < 2 * 6e4 && db.own.down) { const d = now - db.own.down; delete db.own.down; ownSince = now; touch(); ownSend('✅ Дані відновилися', 'Датчики знову на зв’язку (перерва ' + Math.round(d / 6e4) + ' хв)'); }
-  if (gap < 2 * 6e4 && now - ownSince > N) { const sil = []; for (const [a, A] of Object.entries(db.apts)) if (A.last && now - A.last.ts >= N && now - (db.own.apt[a] || 0) > 6 * 36e5) { sil.push(a); db.own.apt[a] = now; }
+  if (gap >= N && !db.own.down) { db.own.down = now; touch(); ownSend('📵 Немає даних від датчиків', 'Жодних даних уже ' + Math.round(gap / 6e4) + ' хв. Перевірте інтернет і роутер у будинку'); addFeed('📵 Немає даних від датчиків', 'Останні дані — о ' + hmK(li) + '. Статистика за цей час може бути неповною.'); }
+  else if (gap < 2 * 6e4 && db.own.down) { const d = now - db.own.down; delete db.own.down; ownSince = now; touch(); ownSend('✅ Дані відновилися', 'Датчики знову на зв’язку (перерва ' + Math.round(d / 6e4 + N / 6e4) + ' хв)'); addFeed('✅ Дані від датчиків відновилися', 'Перерва тривала ' + Math.round(d / 6e4 + N / 6e4) + ' хв.'); }
+  if (gap < 2 * 6e4 && now - ownSince > N) { const sil = []; for (const [a, A] of Object.entries(db.apts)) if (A.last && now - A.last.ts >= N && now - (db.own.apt[a] || 0) > 6 * 36e5) { sil.push(a); db.own.apt[a] = now; (db.own.sil = db.own.sil || {})[a] = A.last.ts; addFeed('🔌 Немає даних з датчика квартири', 'Останні дані — о ' + hmK(A.last.ts) + '.', a); }
+    for (const [a, t0] of Object.entries(db.own.sil || {})) { const A = db.apts[a]; if (A && A.last && now - A.last.ts < 6e4 && A.last.ts > t0) { const m = Math.round((A.last.ts - t0) / 6e4), t = '✅ Датчик квартири знову на зв’язку', b = 'Перерва тривала близько ' + m + ' хв.'; delete db.own.sil[a]; addFeed(t, b, a); ownLog(t, 'Кв. ' + a + '. ' + b); } }
     if (sil.length) { touch(); ownSend('🔌 Квартира без даних', (sil.length > 4 ? sil.slice(0, 4).join(', ') + ' та ще ' + (sil.length - 4) : sil.join(', ')) + ' — немає даних понад ' + Math.round(N / 6e4) + ' хв'); } }
 }
 function pushBalance(now) {
@@ -691,7 +696,7 @@ async function handle(req, res) {
   }
   if (p.startsWith('/api/admin/')) {
     if (!isAdm()) return send(res, 401, { error: 'admin' });
-    if (p === '/api/admin/info') { const now = Date.now(), SB = Object.values(db.subs || {}), subsN = { guest: SB.filter(x => x.apt === GUEST).length, apt: SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).length, aptN: new Set(SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).map(x => x.apt)).size, owner: SB.filter(x => x.owner).length }; return send(res, 200, { subsN, svc: db.svc || { every: 220, last: null }, ctar: ctar(), nogen: Object.keys(db.apts).filter(a => db.apts[a].nogen).sort(cmpA), mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, tgImg: TG_IMG.map(c => ({ c, ...((db.tgImg || {})[c] || {}) })), yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), fuel: fuelOut(now), mqtt: mqttInfo() }); }
+    if (p === '/api/admin/info') { const now = Date.now(), SB = Object.values(db.subs || {}), subsN = { guest: SB.filter(x => x.apt === GUEST).length, apt: SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).length, aptN: new Set(SB.filter(x => x.apt && x.apt !== GUEST && !x.owner).map(x => x.apt)).size, owner: SB.filter(x => x.owner).length }; return send(res, 200, { subsN, ownLog: (db.ownLog || []).slice(-12).reverse(), svc: db.svc || { every: 220, last: null }, ctar: ctar(), nogen: Object.keys(db.apts).filter(a => db.apts[a].nogen).sort(cmpA), mode: db.mode, lastIngest: db.lastIngest, dev: Object.fromEntries(Object.entries(db.dev).map(([k, v]) => [k, Math.round((now - v.ts) / 1000)])), apts: Object.keys(db.apts).length, months: Object.keys(db.months).sort(), pins: Object.keys(db.pins).length, group: db.sched.group, auto: db.auto || null, autoOn: AUTO_ON, tgImg: TG_IMG.map(c => ({ c, ...((db.tgImg || {})[c] || {}) })), yasno: YASNO.on ? { ...(db.yasno || {}), every: YASNO.every, fails: YASNO.fails } : null, schedLog: (db.schedLog || []).filter(x => !x.init).slice(-8).reverse(), sched: Object.keys(db.sched.days).sort(), demo: DEMO, ingestKey: !!INGEST_KEY, genMeter: genMeterOut(now), fuel: fuelOut(now), mqtt: mqttInfo() }); }
     if (p === '/api/admin/pdf' && M === 'POST') { const buf = await body(req, 15e6); try { return send(res, 200, parseMonth(await pdfText(buf))); } catch (e) { return send(res, 422, { error: e.message }); } }
     if (p === '/api/admin/month' && M === 'GET') { const m = db.months[u.searchParams.get('id') || '']; return m ? send(res, 200, m) : send(res, 404, { error: 'Місяць не знайдено' }); }
     if (p === '/api/admin/month' && M === 'POST') {
